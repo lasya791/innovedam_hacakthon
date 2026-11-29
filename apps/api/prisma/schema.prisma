@@ -1,0 +1,531 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AppRole {
+  ADMIN
+  MANAGER
+  TEAM_LEAD
+  STAFF
+  EXTERNAL
+}
+
+enum AccountStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+  OFFBOARDED
+}
+
+enum ViewerRole {
+  External
+  Staff
+  Manager
+}
+
+enum Visibility {
+  Internal
+  Restricted
+}
+
+enum DocumentStatus {
+  Approved
+  Draft
+  Unapproved
+  Reference
+}
+
+enum DataOrigin {
+  DATASET
+  LIVE
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id            String        @id @default(cuid())
+  email         String        @unique
+  passwordHash  String
+  name          String
+  appRole       AppRole       @default(STAFF)
+  requestedRole AppRole       @default(STAFF)
+  accountStatus AccountStatus @default(ACTIVE)
+  tokenVersion  Int           @default(1)
+  approvedById    String?
+  invitedById     String?
+  personId        String?       @unique
+  team            String?
+  supervisedTeams String[]      @default([])
+  createdAt       DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  notificationsReceived TaskNotification[] @relation("NotificationRecipient")
+  notificationsSent     TaskNotification[] @relation("NotificationSender")
+  auditLogs             AuditLog[]
+}
+
+model Department {
+  id        String    @id @default(cuid())
+  name      String    @unique
+  leadId    String?
+  createdAt DateTime  @default(now())
+  projects  Project[]
+}
+
+model Person {
+  id        String     @id @default(cuid())
+  personId  String     @unique
+  name      String
+  team      String
+  role      String
+  origin    DataOrigin @default(DATASET)
+  createdAt DateTime   @default(now())
+}
+
+model Project {
+  id           String      @id @default(cuid())
+  projectId    String      @unique
+  name         String
+  departmentId String?
+  department   Department? @relation(fields: [departmentId], references: [id])
+  origin       DataOrigin  @default(DATASET)
+  createdAt    DateTime    @default(now())
+
+  documents      Document[]
+  messages       Message[]
+  tasks          Task[]
+  meetings       Meeting[]
+  knowledgeNodes KnowledgeNode[]
+  whiteboards    Whiteboard[]
+}
+
+model AccessRule {
+  id                String       @id @default(cuid())
+  viewerRole        ViewerRole   @unique
+  allowedVisibility Visibility[]
+}
+
+model Document {
+  id            String                      @id @default(cuid())
+  docId         String                      @unique
+  projectId     String
+  project       Project                     @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  title         String
+  status        DocumentStatus
+  timestamp     DateTime
+  authorId      String
+  visibility    Visibility                  @default(Internal)
+  supersedesDoc String?
+  body          String
+  origin        DataOrigin                  @default(DATASET)
+  embedding     Float[]
+  createdAt     DateTime                    @default(now())
+
+  @@index([projectId, visibility, timestamp])
+}
+
+model Message {
+  id         String                      @id @default(cuid())
+  messageId  String                      @unique
+  projectId  String
+  project    Project                     @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  timestamp  DateTime
+  authorId   String
+  channel    String
+  visibility Visibility                  @default(Internal)
+  body       String
+  origin     DataOrigin                  @default(DATASET)
+  embedding  Float[]
+  createdAt  DateTime                    @default(now())
+
+  @@index([projectId, visibility, timestamp])
+}
+
+model Task {
+  id         String     @id @default(cuid())
+  taskId     String     @unique
+  projectId  String
+  project    Project    @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  ownerId    String
+  title      String
+  status     String
+  dueDate    DateTime?
+  sourceDoc  String?
+  visibility Visibility @default(Internal)
+  origin     DataOrigin @default(DATASET)
+  createdAt  DateTime   @default(now())
+
+  notifications TaskNotification[]
+
+  @@index([ownerId, status])
+  @@index([projectId, visibility])
+}
+
+model TaskNotification {
+  id          String   @id @default(cuid())
+  taskId      String
+  task        Task     @relation(fields: [taskId], references: [taskId], onDelete: Cascade)
+  senderId    String
+  sender      User     @relation("NotificationSender", fields: [senderId], references: [id])
+  recipientId String
+  recipient   User     @relation("NotificationRecipient", fields: [recipientId], references: [id])
+  message     String
+  read        Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model Meeting {
+  id                String                      @id @default(cuid())
+  meetingId         String                      @unique
+  projectId         String
+  project           Project                     @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  timestamp         DateTime
+  chairId           String
+  visibility        Visibility                  @default(Internal)
+  transcriptExcerpt String
+  origin            DataOrigin                  @default(DATASET)
+  embedding         Float[]
+  createdAt         DateTime                    @default(now())
+
+  @@index([projectId, visibility, timestamp])
+}
+
+model Whiteboard {
+  id         String     @id @default(cuid())
+  projectId  String
+  project    Project    @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  title      String
+  elements   Json       @default("[]")
+  visibility Visibility @default(Internal)
+  updatedBy  String
+  updatedAt  DateTime   @updatedAt
+}
+
+model KnowledgeNode {
+  id                 String     @id @default(cuid())
+  projectId          String
+  project            Project    @relation(fields: [projectId], references: [projectId], onDelete: Cascade)
+  topic              String
+  value              String
+  rationale          String?
+  authoritativeDocId String?
+  status             String
+  confidenceScore    Float      @default(1.0)
+  visibility         Visibility @default(Internal)
+  validFrom          DateTime
+  validUntil         DateTime?
+  origin             DataOrigin @default(DATASET)
+  createdAt          DateTime   @default(now())
+
+  outgoingEdges KnowledgeEdge[] @relation("FromNode")
+  incomingEdges KnowledgeEdge[] @relation("ToNode")
+}
+
+model KnowledgeEdge {
+  id         String        @id @default(cuid())
+  fromNodeId String
+  fromNode   KnowledgeNode @relation("FromNode", fields: [fromNodeId], references: [id], onDelete: Cascade)
+  toNodeId   String
+  toNode     KnowledgeNode @relation("ToNode", fields: [toNodeId], references: [id], onDelete: Cascade)
+  relation   String
+  createdAt  DateTime      @default(now())
+}
+
+model Conflict {
+  id          String   @id @default(cuid())
+  projectId   String
+  recordAId   String
+  recordBId   String
+  description String
+  severity    String   @default("MEDIUM")
+  status      String   @default("OPEN")
+  createdAt   DateTime @default(now())
+}
+
+model IngestionJob {
+  id          String                @id @default(cuid())
+  filename    String
+  uploadedBy  String
+  status      String                @default("PROCESSING")
+  summaryJson Json?
+  createdAt   DateTime              @default(now())
+  items       IngestionReviewItem[]
+}
+
+model IngestionReviewItem {
+  id              String         @id @default(cuid())
+  jobId           String
+  job             IngestionJob   @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  entityType      String
+  payloadJson     Json
+  confidenceScore Float
+  conflictFlag    Boolean        @default(false)
+  approvalStatus  ApprovalStatus @default(PENDING)
+}
+
+model AuditLog {
+  id                String   @id @default(cuid())
+  userId            String?
+  user              User?    @relation(fields: [userId], references: [id])
+  viewerRole        String
+  action            String
+  projectId         String?
+  asOf              String?
+  citedIds          String[]
+  restrictedBlocked Boolean  @default(false)
+  createdAt         DateTime @default(now())
+}
+
+// --- PS02_Ripple_Effect Models (Human Responsibilities & Downstream Consequences) ---
+
+model RippleEmployee {
+  id         String   @id @default(cuid())
+  employeeId String   @unique // e.g. E001
+  team       String
+  role       String   // Manager | Specialist | Associate
+  managerId  String?
+  clearance  String   // Internal | Confidential
+  createdAt  DateTime @default(now())
+}
+
+model RippleWorkItem {
+  id          String   @id @default(cuid())
+  workId      String   @unique // e.g. W001
+  programId   String   // e.g. P001
+  deliverable String
+  ownerId     String
+  team        String
+  status      String   // Open | Closed
+  dueDate     String?
+  visibility  String   // Internal | Confidential
+  createdAt   DateTime @default(now())
+
+  @@index([programId, ownerId, status])
+}
+
+model RippleDependency {
+  id                 String @id @default(cuid())
+  dependentWorkId    String
+  prerequisiteWorkId String
+  relationship       String @default("requires")
+
+  @@unique([dependentWorkId, prerequisiteWorkId])
+  @@index([prerequisiteWorkId])
+}
+
+model BusinessDecision {
+  id           String   @id @default(cuid())
+  decisionId   String   @unique // e.g. B001
+  timestamp    DateTime
+  programId    String
+  rootWorkId   String
+  deciderId    String
+  decisionType String   // Budget revision | Reschedule | Cancel | Suspend | Reverse | Scope change
+  status       String   // Approved | Draft
+  visibility   String   // Internal | Confidential
+  reversesId   String?
+  decisionText String
+  createdAt    DateTime @default(now())
+
+  dispatches RippleDispatch[]
+
+  @@index([programId, status, visibility])
+}
+
+model RippleDispatch {
+  id             String           @id @default(cuid())
+  decisionId     String
+  decision       BusinessDecision @relation(fields: [decisionId], references: [decisionId], onDelete: Cascade)
+  recipientId    String
+  recipientTeam  String
+  workIds        String[]
+  safeMessage    String
+  redacted       Boolean          @default(false)
+  acknowledged   Boolean          @default(false)
+  status         String           @default("PENDING") // PENDING | ACKNOWLEDGED | BLOCKED | WITHDRAWN
+  feedbackNote   String?
+  dispatchedBy   String
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @default(now()) @updatedAt
+
+  @@index([decisionId, recipientId])
+}
+
+model RippleActionLog {
+  id         String   @id @default(cuid())
+  decisionId String
+  actor      String
+  eventType  String   // INGESTED | DISPATCHED | ACKNOWLEDGED | FEEDBACK | WITHDRAWN
+  detail     String
+  createdAt  DateTime @default(now())
+
+  @@index([decisionId, createdAt])
+}
+
+model WorkspaceInvite {
+  id            String    @id @default(cuid())
+  code          String    @unique
+  email         String
+  team          String
+  appRole       AppRole   @default(STAFF)
+  personId      String?
+  createdById   String
+  createdByName String
+  usedById      String?
+  usedAt        DateTime?
+  revoked       Boolean   @default(false)
+  expiresAt     DateTime
+  createdAt     DateTime  @default(now())
+
+  @@index([team, revoked, expiresAt])
+  @@index([email])
+}
+
+model AdminSuccessionRequest {
+  id            String    @id @default(cuid())
+  targetUserId  String
+  targetEmail   String
+  targetName    String
+  requestedById String
+  requestedBy   String
+  coSignedById  String?
+  coSignedBy    String?
+  status        String    @default("PENDING_COSIGN") // PENDING_COSIGN | COMPLETED | CANCELLED
+  reason        String
+  createdAt     DateTime  @default(now())
+  completedAt   DateTime?
+}
+
+model SecurityAuditLog {
+  id         String   @id @default(cuid())
+  eventType  String
+  actorEmail String?
+  actorRole  String?
+  team       String?
+  ipAddress  String?
+  severity   String   @default("INFO") // INFO | WARN | CRITICAL
+  detail     String
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt, severity])
+}
+
+model OrgTeam {
+  id             String   @id @default(cuid())
+  name           String   @unique
+  parentTeamName String?
+  leadUserId     String?
+  createdById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([parentTeamName])
+}
+
+model TeamProject {
+  id            String                 @id @default(cuid())
+  code          String                 @unique
+  name          String
+  team          String
+  description   String                 @default("")
+  visibility    String                 @default("Internal") // Internal | Confidential
+  status        String                 @default("Active")   // Planning | Active | On Hold | Completed
+  startDate     String?
+  targetDate    String?
+  createdById   String
+  createdByName String
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  members    TeamProjectMember[]
+  milestones TeamProjectMilestone[]
+
+  @@index([team, visibility])
+}
+
+model TeamProjectMember {
+  id            String      @id @default(cuid())
+  projectId     String
+  project       TeamProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employeeId    String?
+  userId        String?
+  name          String
+  team          String
+  roleInProject String      @default("Contributor") // Lead | Contributor | Reviewer
+  createdAt     DateTime    @default(now())
+
+  @@unique([projectId, name])
+}
+
+model TeamProjectMilestone {
+  id         String      @id @default(cuid())
+  projectId  String
+  project    TeamProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title      String
+  dueDate    String?
+  status     String      @default("Planned") // Planned | In Progress | Completed | At Risk
+  docContent String      @default("")
+  visibility String      @default("Internal") // Internal | Confidential
+  authorName String
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  @@index([projectId, dueDate])
+}
+
+model TeamCanvasBoard {
+  id         String   @id @default(cuid())
+  boardKey   String   @unique
+  title      String
+  team       String   @default("General")
+  visibility String   @default("Internal") // Internal | Confidential
+  elements   Json     @default("[]")
+  updatedBy  String
+  updatedAt  DateTime @updatedAt
+}
+
+model UserCalendarConnection {
+  id             String    @id @default(cuid())
+  userId         String    @unique
+  googleEmail    String?
+  calendarId     String    @default("primary")
+  accessToken    String
+  refreshToken   String?
+  tokenExpiresAt DateTime?
+  syncToken      String?
+  lastSyncedAt   DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model WorkspaceCalendarEvent {
+  id            String   @id @default(cuid())
+  userId        String
+  team          String   @default("General")
+  title         String
+  description   String   @default("")
+  startAt       DateTime
+  endAt         DateTime
+  allDay        Boolean  @default(false)
+  visibility    String   @default("Internal") // Internal | Confidential (R4: never export confidential details raw)
+  sourceType    String   @default("WORKSPACE") // WORKSPACE | PROJECT_MILESTONE | DISPATCH_TODO | GOOGLE_CALENDAR
+  sourceRefId   String?
+  status        String   @default("CONFIRMED") // CONFIRMED | CANCELLED (R5: WITHDRAWN reversals mark CANCELLED)
+  googleEventId String?  @unique
+  syncState     String   @default("LOCAL_ONLY") // LOCAL_ONLY | SYNCED | PENDING_PUSH
+  createdByName String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([userId, startAt])
+  @@index([sourceType, sourceRefId])
+}

@@ -1,0 +1,76 @@
+import { create } from 'zustand';
+
+export interface AppUser {
+  id: string;
+  email: string;
+  name: string;
+  appRole: 'ADMIN' | 'MANAGER' | 'TEAM_LEAD' | 'STAFF' | 'EXTERNAL';
+  accountStatus?: 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'OFFBOARDED';
+  team?: string | null;
+  supervisedTeams?: string[];
+  personId?: string | null;
+}
+
+export type WorkspaceTab =
+  | 'timeline'
+  | 'directory'
+  | 'tasks'
+  | 'meetings'
+  | 'chat'
+  | 'whiteboard'
+  | 'admin'
+  | 'evaluate';
+
+interface AppState {
+  token: string | null;
+  user: AppUser | null;
+  selectedProjectId: string;
+  asOf: string;
+  sidebarOpen: boolean;
+  activeTab: WorkspaceTab;
+  theme: 'dark' | 'light';
+  setAuth: (token: string, user: AppUser) => void;
+  logout: () => void;
+  setSelectedProjectId: (id: string) => void;
+  setAsOf: (dateStr: string) => void;
+  setSidebarOpen: (open: boolean) => void;
+  setActiveTab: (tab: WorkspaceTab) => void;
+  toggleTheme: () => void;
+}
+
+const savedToken = typeof window !== 'undefined' ? localStorage.getItem('nexus_token') : null;
+const savedUserRaw = typeof window !== 'undefined' ? localStorage.getItem('nexus_user') : null;
+const savedTheme = (typeof window !== 'undefined' ? localStorage.getItem('onestop_theme') : null) as
+  | 'dark'
+  | 'light'
+  | null;
+
+export const useAppStore = create<AppState>((set) => ({
+  token: savedToken,
+  user: savedUserRaw ? (JSON.parse(savedUserRaw) as AppUser) : null,
+  selectedProjectId: 'P001',
+  asOf: '2026-10-15T23:59',
+  sidebarOpen: true,
+  activeTab: 'timeline',
+  theme: savedTheme === 'light' ? 'light' : 'dark',
+  setAuth: (token, user) => {
+    localStorage.setItem('nexus_token', token);
+    localStorage.setItem('nexus_user', JSON.stringify(user));
+    set({ token, user });
+  },
+  logout: () => {
+    localStorage.removeItem('nexus_token');
+    localStorage.removeItem('nexus_user');
+    set({ token: null, user: null });
+  },
+  setSelectedProjectId: (selectedProjectId) => set({ selectedProjectId }),
+  setAsOf: (asOf) => set({ asOf }),
+  setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
+  setActiveTab: (activeTab) => set({ activeTab }),
+  toggleTheme: () =>
+    set((s) => {
+      const next = s.theme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('onestop_theme', next);
+      return { theme: next };
+    }),
+}));

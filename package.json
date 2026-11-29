@@ -1,0 +1,17 @@
+{
+  "name": "nexus-knowledge-ecosystem",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "apps/web",
+    "apps/api",
+    "packages/shared"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace=@nexus/api run dev",
+    "dev:web": "npm --workspace=@nexus/web run dev",
+    "build": "npm --workspace=@nexus/shared run build && npm --workspace=@nexus/api run build && npm --workspace=@nexus/web run build",
+    "test": "npm --workspace=@nexus/api run test"
+  }
+}
+
