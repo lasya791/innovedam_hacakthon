@@ -118,7 +118,7 @@ teamspaceRouter.get(
       prisma.rippleEmployee.findMany({ orderBy: { employeeId: 'asc' } }),
       prisma.orgTeam.findMany({ orderBy: { name: 'asc' } }),
       prisma.user.findMany({
-        where: { accountStatus: 'ACTIVE' },
+        where: { accountStatus: 'ACTIVE', organizationId: user.organizationId ?? null },
         select: { id: true, name: true, email: true, appRole: true, team: true, personId: true },
         orderBy: { name: 'asc' },
       }),

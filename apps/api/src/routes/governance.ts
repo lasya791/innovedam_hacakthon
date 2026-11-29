@@ -137,6 +137,7 @@ governanceRouter.get(
   asyncHandler(async (req, res) => {
     const actor = req.user!;
     const isAdmin = actor.appRole === 'ADMIN';
+    const orgFilter = { organizationId: actor.organizationId ?? null };
     const orgTeams = await ensureOrgTeamsSynced();
     const authorizedTeams = getAuthorizedTeamsForActor({
       actorUserId: actor.userId,
@@ -149,12 +150,12 @@ governanceRouter.get(
       ? Array.from(authorizedTeams).sort()
       : orgTeams.map((t) => t.name);
 
-    const teamFilter = authorizedTeams ? { team: { in: allowedTeamList } } : undefined;
+    const teamFilter = authorizedTeams ? { team: { in: allowedTeamList } } : {};
 
     const [users, invites, employees, openWorkItems, successionRequests, auditLogs] =
       await Promise.all([
         prisma.user.findMany({
-          where: teamFilter,
+          where: { ...orgFilter, ...teamFilter },
           orderBy: [{ accountStatus: 'asc' }, { createdAt: 'desc' }],
           select: {
             id: true,
@@ -163,6 +164,8 @@ governanceRouter.get(
             appRole: true,
             requestedRole: true,
             accountStatus: true,
+            organizationId: true,
+            organizationName: true,
             team: true,
             supervisedTeams: true,
             personId: true,
@@ -171,7 +174,7 @@ governanceRouter.get(
           },
         }),
         prisma.workspaceInvite.findMany({
-          where: teamFilter,
+          where: { ...orgFilter, ...teamFilter },
           orderBy: { createdAt: 'desc' },
           take: 40,
         }),
@@ -183,11 +186,12 @@ governanceRouter.get(
           select: { workId: true, ownerId: true, deliverable: true, team: true },
         }),
         prisma.adminSuccessionRequest.findMany({
+          where: orgFilter,
           orderBy: { createdAt: 'desc' },
           take: 15,
         }),
         prisma.securityAuditLog.findMany({
-          where: teamFilter,
+          where: { ...orgFilter, ...teamFilter },
           orderBy: { createdAt: 'desc' },
           take: 40,
         }),
@@ -209,6 +213,7 @@ governanceRouter.get(
       actor.appRole === 'ADMIN' || actor.appRole === 'MANAGER'
         ? await prisma.user.findMany({
             where: {
+              ...orgFilter,
               accountStatus: 'ACTIVE',
               id: { not: actor.userId },
               appRole: { in: ['MANAGER', 'TEAM_LEAD', 'ADMIN'] },
@@ -225,6 +230,8 @@ governanceRouter.get(
         : [];
 
     res.json({
+      organizationId: actor.organizationId ?? null,
+      organizationName: actor.organizationName ?? null,
       clusterScope: isAdmin ? 'ALL_TEAMS' : allowedTeamList.join(', ') || actor.team || 'None',
       authorizedTeams: allowedTeamList,
       teams: orgTeams,
@@ -470,6 +477,8 @@ governanceRouter.post(
         code,
         email,
         team,
+        organizationId: actor.organizationId ?? null,
+        organizationName: actor.organizationName ?? null,
         appRole,
         personId: personId || null,
         createdById: actor.userId,
@@ -479,6 +488,7 @@ governanceRouter.post(
     });
 
     void recordSecurityEvent({
+      organizationId: actor.organizationId ?? null,
       eventType: 'INVITE_CREATED',
       actorEmail: actor.email,
       actorRole: actor.appRole,
@@ -509,6 +519,10 @@ governanceRouter.delete(
     const invite = await prisma.workspaceInvite.findUnique({ where: { id } });
     if (!invite) {
       res.status(404).json({ error: 'Invite not found' });
+      return;
+    }
+    if ((invite.organizationId ?? null) !== (req.user!.organizationId ?? null)) {
+      res.status(403).json({ error: 'Cannot revoke invites outside your organization' });
       return;
     }
     const orgTeams = await ensureOrgTeamsSynced();
@@ -556,6 +570,10 @@ governanceRouter.post(
     }
 
     const actor = req.user!;
+    if ((target.organizationId ?? null) !== (actor.organizationId ?? null)) {
+      res.status(403).json({ error: 'Target user belongs to another organization.' });
+      return;
+    }
     const finalTeam = parsed.data.team ?? target.team ?? 'Product';
     const finalRole = parsed.data.appRole ?? (target.requestedRole as AppRole) ?? 'STAFF';
 
@@ -631,6 +649,10 @@ governanceRouter.post(
     }
 
     const actor = req.user!;
+    if ((target.organizationId ?? null) !== (actor.organizationId ?? null)) {
+      res.status(403).json({ error: 'Cannot reject users outside your organization.' });
+      return;
+    }
     const orgTeams = await ensureOrgTeamsSynced();
     const authorizedTeams = getAuthorizedTeamsForActor({
       actorUserId: actor.userId,
@@ -701,6 +723,10 @@ governanceRouter.patch(
     }
 
     const actor = req.user!;
+    if ((target.organizationId ?? null) !== (actor.organizationId ?? null)) {
+      res.status(403).json({ error: 'Cannot reject users outside your organization.' });
+      return;
+    }
     const orgTeams = await ensureOrgTeamsSynced();
     const authorizedTeams = getAuthorizedTeamsForActor({
       actorUserId: actor.userId,
@@ -746,7 +772,12 @@ governanceRouter.patch(
       (nextRole !== 'ADMIN' || nextStatus !== 'ACTIVE')
     ) {
       const activeAdmins = await prisma.user.count({
-        where: { appRole: 'ADMIN', accountStatus: 'ACTIVE', id: { not: target.id } },
+        where: {
+          organizationId: target.organizationId ?? null,
+          appRole: 'ADMIN',
+          accountStatus: 'ACTIVE',
+          id: { not: target.id },
+        },
       });
       if (activeAdmins === 0) {
         res.status(400).json({
@@ -845,8 +876,12 @@ governanceRouter.post(
     }
 
     const successor = await prisma.user.findUnique({ where: { id: successorUserId } });
-    if (!successor || successor.accountStatus !== 'ACTIVE') {
-      res.status(404).json({ error: 'Selected successor must be an ACTIVE workspace user.' });
+    if (
+      !successor ||
+      successor.accountStatus !== 'ACTIVE' ||
+      (successor.organizationId ?? null) !== (actor.organizationId ?? null)
+    ) {
+      res.status(404).json({ error: 'Selected successor must be an ACTIVE user in your organization.' });
       return;
     }
 
@@ -881,6 +916,7 @@ governanceRouter.post(
 
       await tx.adminSuccessionRequest.create({
         data: {
+          organizationId: actor.organizationId ?? null,
           targetUserId: promoted.id,
           targetEmail: promoted.email,
           targetName: promoted.name,
@@ -927,13 +963,18 @@ governanceRouter.post(
     }
 
     const target = await prisma.user.findUnique({ where: { id: parsed.data.targetUserId } });
-    if (!target || target.accountStatus !== 'ACTIVE') {
-      res.status(404).json({ error: 'Target must be an ACTIVE user' });
+    if (
+      !target ||
+      target.accountStatus !== 'ACTIVE' ||
+      (target.organizationId ?? null) !== (req.user!.organizationId ?? null)
+    ) {
+      res.status(404).json({ error: 'Target must be an ACTIVE user in your organization' });
       return;
     }
 
     const created = await prisma.adminSuccessionRequest.create({
       data: {
+        organizationId: req.user!.organizationId ?? null,
         targetUserId: target.id,
         targetEmail: target.email,
         targetName: target.name,
@@ -963,8 +1004,12 @@ governanceRouter.post(
   asyncHandler(async (req, res) => {
     const id = String(req.params.id);
     const existing = await prisma.adminSuccessionRequest.findUnique({ where: { id } });
-    if (!existing || existing.status !== 'PENDING_COSIGN') {
-      res.status(404).json({ error: 'Pending succession request not found' });
+    if (
+      !existing ||
+      existing.status !== 'PENDING_COSIGN' ||
+      (existing.organizationId ?? null) !== (req.user!.organizationId ?? null)
+    ) {
+      res.status(404).json({ error: 'Pending succession request not found in your organization' });
       return;
     }
     if (existing.requestedById === req.user!.userId) {

@@ -51,26 +51,38 @@ enum ApprovalStatus {
   REJECTED
 }
 
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model User {
-  id            String        @id @default(cuid())
-  email         String        @unique
-  passwordHash  String
-  name          String
-  appRole       AppRole       @default(STAFF)
-  requestedRole AppRole       @default(STAFF)
-  accountStatus AccountStatus @default(ACTIVE)
-  tokenVersion  Int           @default(1)
-  approvedById    String?
-  invitedById     String?
-  personId        String?       @unique
-  team            String?
-  supervisedTeams String[]      @default([])
-  createdAt       DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  id               String        @id @default(cuid())
+  email            String        @unique
+  passwordHash     String
+  name             String
+  appRole          AppRole       @default(STAFF)
+  requestedRole    AppRole       @default(STAFF)
+  accountStatus    AccountStatus @default(ACTIVE)
+  tokenVersion     Int           @default(1)
+  approvedById     String?
+  invitedById      String?
+  organizationId   String?
+  organizationName String?
+  personId         String?       @unique
+  team             String?
+  supervisedTeams  String[]      @default([])
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
 
   notificationsReceived TaskNotification[] @relation("NotificationRecipient")
   notificationsSent     TaskNotification[] @relation("NotificationSender")
   auditLogs             AuditLog[]
+
+  @@index([organizationId])
 }
 
 model Department {
@@ -372,50 +384,58 @@ model RippleActionLog {
 }
 
 model WorkspaceInvite {
-  id            String    @id @default(cuid())
-  code          String    @unique
-  email         String
-  team          String
-  appRole       AppRole   @default(STAFF)
-  personId      String?
-  createdById   String
-  createdByName String
-  usedById      String?
-  usedAt        DateTime?
-  revoked       Boolean   @default(false)
-  expiresAt     DateTime
-  createdAt     DateTime  @default(now())
+  id               String    @id @default(cuid())
+  code             String    @unique
+  email            String
+  team             String
+  organizationId   String?
+  organizationName String?
+  appRole          AppRole   @default(STAFF)
+  personId         String?
+  createdById      String
+  createdByName    String
+  usedById         String?
+  usedAt           DateTime?
+  revoked          Boolean   @default(false)
+  expiresAt        DateTime
+  createdAt        DateTime  @default(now())
 
+  @@index([organizationId, team, revoked, expiresAt])
   @@index([team, revoked, expiresAt])
   @@index([email])
 }
 
 model AdminSuccessionRequest {
-  id            String    @id @default(cuid())
-  targetUserId  String
-  targetEmail   String
-  targetName    String
-  requestedById String
-  requestedBy   String
-  coSignedById  String?
-  coSignedBy    String?
-  status        String    @default("PENDING_COSIGN") // PENDING_COSIGN | COMPLETED | CANCELLED
-  reason        String
-  createdAt     DateTime  @default(now())
-  completedAt   DateTime?
+  id             String    @id @default(cuid())
+  organizationId String?
+  targetUserId   String
+  targetEmail    String
+  targetName     String
+  requestedById  String
+  requestedBy    String
+  coSignedById   String?
+  coSignedBy     String?
+  status         String    @default("PENDING_COSIGN") // PENDING_COSIGN | COMPLETED | CANCELLED
+  reason         String
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  @@index([organizationId])
 }
 
 model SecurityAuditLog {
-  id         String   @id @default(cuid())
-  eventType  String
-  actorEmail String?
-  actorRole  String?
-  team       String?
-  ipAddress  String?
-  severity   String   @default("INFO") // INFO | WARN | CRITICAL
-  detail     String
-  createdAt  DateTime @default(now())
+  id             String   @id @default(cuid())
+  organizationId String?
+  eventType      String
+  actorEmail     String?
+  actorRole      String?
+  team           String?
+  ipAddress      String?
+  severity       String   @default("INFO") // INFO | WARN | CRITICAL
+  detail         String
+  createdAt      DateTime @default(now())
 
+  @@index([organizationId, createdAt])
   @@index([createdAt, severity])
 }
 

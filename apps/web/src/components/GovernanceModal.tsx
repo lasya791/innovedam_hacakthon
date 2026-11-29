@@ -28,6 +28,8 @@ interface GovernanceModalProps {
     email: string;
     name: string;
     appRole: 'ADMIN' | 'MANAGER' | 'TEAM_LEAD' | 'STAFF' | 'EXTERNAL';
+    organizationId?: string | null;
+    organizationName?: string | null;
     team?: string | null;
     supervisedTeams?: string[];
     personId?: string | null;
@@ -365,7 +367,12 @@ export function GovernanceModal({
                 Access Control, Team Hierarchy &amp; Firewall
               </h3>
               <p className="text-[11.5px] text-[var(--text-muted)]">
-                Authorized Cluster: <strong className="text-[var(--text-primary)]">{gov?.clusterScope || user.team || 'Cluster'}</strong> · Role:{' '}
+                Organization:{' '}
+                <strong className="text-[var(--text-primary)]">
+                  {gov?.organizationName || user.organizationName || 'Workspace'}
+                </strong>{' '}
+                · Cluster:{' '}
+                <strong className="text-[var(--text-primary)]">{gov?.clusterScope || user.team || 'Cluster'}</strong> · Role:{' '}
                 <span className="font-mono">{user.appRole}</span>
               </p>
             </div>

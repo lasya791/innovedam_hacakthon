@@ -6,6 +6,8 @@ export interface AppUser {
   name: string;
   appRole: 'ADMIN' | 'MANAGER' | 'TEAM_LEAD' | 'STAFF' | 'EXTERNAL';
   accountStatus?: 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'OFFBOARDED';
+  organizationId?: string | null;
+  organizationName?: string | null;
   team?: string | null;
   supervisedTeams?: string[];
   personId?: string | null;

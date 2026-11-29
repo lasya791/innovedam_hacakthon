@@ -2,17 +2,22 @@ import type { NextFunction, Request, Response } from 'express';
 import { prisma } from '../lib/prisma';
 
 const ipRequests = new Map<string, number[]>();
-const failedLoginsByEmail = new Map<string, { count: number; lockedUntil: number }>();
+const failedLoginsByEmail = new Map<
+  string,
+  { count: number; lockedUntil: number; lastAttemptAt: number }
+>();
 
 const WINDOW_MS = 60_000;
-const MAX_AUTH_REQ_PER_MIN = 120;
-const MAX_CONSECUTIVE_FAILURES = 5;
-const LOCKOUT_MS = 90_000;
+const FAILURE_DECAY_MS = 10 * 60_000;
+const MAX_AUTH_REQ_PER_MIN = 300;
+const MAX_CONSECUTIVE_FAILURES = 10;
+const LOCKOUT_MS = 30_000;
 
 const UNSAFE_PROBE_RE = /(\0|<\s*script\b|javascript:|union\s+select\b|;\s*drop\s+table\b)/i;
+const SENSITIVE_SKIP_KEYS = new Set(['password', 'confirmPassword', 'currentPassword', 'newPassword']);
 
 export function getClientIp(req: Request): string {
-  const fwd = req.headers['x-forwarded-for'];
+  const fwd = req.headers?.['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd.trim()) {
     return fwd.split(',')[0].trim();
   }
@@ -20,6 +25,7 @@ export function getClientIp(req: Request): string {
 }
 
 export async function recordSecurityEvent(params: {
+  organizationId?: string | null;
   eventType: string;
   actorEmail?: string | null;
   actorRole?: string | null;
@@ -31,6 +37,7 @@ export async function recordSecurityEvent(params: {
   try {
     await prisma.securityAuditLog.create({
       data: {
+        organizationId: params.organizationId ?? null,
         eventType: params.eventType,
         actorEmail: params.actorEmail ?? null,
         actorRole: params.actorRole ?? null,
@@ -45,12 +52,15 @@ export async function recordSecurityEvent(params: {
   }
 }
 
-function hasUnsafeProbe(value: unknown, depth = 0): boolean {
+function hasUnsafeProbe(value: unknown, depth = 0, keyName?: string): boolean {
   if (depth > 5 || value == null) return false;
+  if (keyName && SENSITIVE_SKIP_KEYS.has(keyName)) return false;
   if (typeof value === 'string') return UNSAFE_PROBE_RE.test(value);
   if (Array.isArray(value)) return value.some((item) => hasUnsafeProbe(item, depth + 1));
   if (typeof value === 'object') {
-    return Object.values(value as Record<string, unknown>).some((v) => hasUnsafeProbe(v, depth + 1));
+    return Object.entries(value as Record<string, unknown>).some(([k, v]) =>
+      hasUnsafeProbe(v, depth + 1, k)
+    );
   }
   return false;
 }
@@ -105,24 +115,34 @@ export function isEmailLocked(email: string): { locked: boolean; retryAfterSec: 
   if (entry.lockedUntil > now) {
     return { locked: true, retryAfterSec: Math.ceil((entry.lockedUntil - now) / 1000) };
   }
+  if (entry.lockedUntil > 0 && entry.lockedUntil <= now) {
+    failedLoginsByEmail.delete(key);
+  }
   return { locked: false, retryAfterSec: 0 };
 }
 
-export function recordFailedLoginAttempt(email: string, ip: string): number {
+export function recordFailedLoginAttempt(
+  email: string,
+  ip: string,
+  organizationId?: string | null
+): number {
   const key = email.trim().toLowerCase();
   const now = Date.now();
   const prev = failedLoginsByEmail.get(key);
-  const nextCount = prev && prev.lockedUntil <= now ? prev.count + 1 : prev ? prev.count + 1 : 1;
+  const lockoutExpired = prev ? prev.lockedUntil > 0 && prev.lockedUntil <= now : false;
+  const stale = prev ? now - prev.lastAttemptAt > FAILURE_DECAY_MS : true;
+  const nextCount = !prev || lockoutExpired || stale ? 1 : prev.count + 1;
   const lockedUntil = nextCount >= MAX_CONSECUTIVE_FAILURES ? now + LOCKOUT_MS : 0;
-  failedLoginsByEmail.set(key, { count: nextCount, lockedUntil });
+  failedLoginsByEmail.set(key, { count: nextCount, lockedUntil, lastAttemptAt: now });
 
   void recordSecurityEvent({
+    organizationId: organizationId ?? null,
     eventType: lockedUntil ? 'BRUTE_FORCE_LOCKOUT' : 'LOGIN_FAILED',
     actorEmail: key,
     ipAddress: ip,
     severity: lockedUntil ? 'CRITICAL' : 'WARN',
     detail: lockedUntil
-      ? `Account temporarily locked (${LOCKOUT_MS / 1000}s) after ${nextCount} failed attempts`
+      ? `Account temporarily cooled down (${LOCKOUT_MS / 1000}s) after ${nextCount} consecutive failed attempts`
       : `Failed login attempt ${nextCount}/${MAX_CONSECUTIVE_FAILURES}`,
   });
   return nextCount;

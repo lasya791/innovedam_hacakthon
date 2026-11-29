@@ -32,11 +32,16 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
   }
 
   const res = await fetch(apiUrl(path), { ...options, headers });
-  if (res.status === 401 && token && !path.startsWith('/api/auth/')) {
-    useAppStore.getState().logout();
-  }
   if (!res.ok) {
     const errBody = await res.json().catch(() => ({ error: res.statusText }));
+    if (
+      token &&
+      !path.startsWith('/api/auth/login') &&
+      !path.startsWith('/api/auth/signup') &&
+      (res.status === 401 || (res.status === 403 && errBody?.accountStatus))
+    ) {
+      useAppStore.getState().logout();
+    }
     throw new Error(formatApiError(errBody, res.statusText));
   }
   return res.json() as Promise<T>;

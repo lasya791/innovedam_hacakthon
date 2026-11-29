@@ -10,6 +10,8 @@ export interface AuthPayload {
   email: string;
   name: string;
   appRole: AppRole;
+  organizationId?: string | null;
+  organizationName?: string | null;
   team?: string | null;
   supervisedTeams?: string[];
   personId?: string | null;
@@ -51,6 +53,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         email: true,
         name: true,
         appRole: true,
+        organizationId: true,
+        organizationName: true,
         team: true,
         supervisedTeams: true,
         personId: true,
@@ -66,6 +70,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
     if (dbUser.accountStatus !== 'ACTIVE') {
       void recordSecurityEvent({
+        organizationId: dbUser.organizationId,
         eventType: 'FIREWALL_BLOCKED',
         actorEmail: dbUser.email,
         actorRole: dbUser.appRole,
@@ -82,6 +87,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
     if (decoded.tokenVersion !== undefined && decoded.tokenVersion !== dbUser.tokenVersion) {
       void recordSecurityEvent({
+        organizationId: dbUser.organizationId,
         eventType: 'TOKEN_REVOKED',
         actorEmail: dbUser.email,
         actorRole: dbUser.appRole,
@@ -89,16 +95,18 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
         severity: 'WARN',
         detail: 'Rejected revoked session token (tokenVersion mismatch)',
       });
-      res.status(401).json({ error: 'Session revoked by security firewall. Please sign in again.' });
+      res.status(401).json({ error: 'Session expired because your permissions changed. Please sign in again.' });
       return;
     }
 
-    // Sync req.user with live database role/team/personId so promotions/reassignments apply immediately
+    // Sync req.user with live database role/team/personId/organization so updates apply immediately
     req.user = {
       userId: dbUser.id,
       email: dbUser.email,
       name: dbUser.name,
       appRole: dbUser.appRole as AppRole,
+      organizationId: dbUser.organizationId,
+      organizationName: dbUser.organizationName,
       team: dbUser.team,
       supervisedTeams: dbUser.supervisedTeams ?? [],
       personId: dbUser.personId,
