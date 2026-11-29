@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma';
 import { buildAiServiceUrl } from '../lib/env';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { resolveKnowledgeQuery, scoreEvaluationBatch } from '../services/knowledgeEngine';
+import { parseKnowledgeWorkbookNode } from '../services/xlsxParser';
 
 export const adminRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
@@ -31,19 +32,22 @@ adminRouter.post(
       const aiRes = await fetch(buildAiServiceUrl('ingest/xlsx'), {
         method: 'POST',
         body: form,
+        signal: AbortSignal.timeout(8000),
       });
-      if (!aiRes.ok) {
-        const text = await aiRes.text();
-        res.status(502).json({ error: `AI ingestion failed: ${text}` });
+      if (aiRes.ok) {
+        parsed = await aiRes.json();
+      }
+    } catch {
+      // Fallback to native SheetJS parser
+    }
+
+    if (!parsed) {
+      try {
+        parsed = parseKnowledgeWorkbookNode(req.file.buffer);
+      } catch (err: any) {
+        res.status(400).json({ error: `Could not parse .xlsx workbook: ${err?.message}` });
         return;
       }
-      parsed = await aiRes.json();
-    } catch (err: any) {
-      res.status(503).json({
-        error: 'Python AI service is unreachable. Start apps/ai-service on port 8000.',
-        details: err?.message,
-      });
-      return;
     }
 
     const job = await prisma.ingestionJob.create({
@@ -252,7 +256,7 @@ adminRouter.post('/admin/jobs/:jobId/approve', requireAuth, requireRole('ADMIN')
       where: { id: job.id },
       data: { status: 'COMPLETED' },
     });
-  });
+  }, { maxWait: 15_000, timeout: 60_000 });
 
   res.json({ status: 'COMMITTED', jobId: job.id });
 });

@@ -41,6 +41,7 @@ teamspaceRouter.get(
 
     const filtered = dispatches.filter((disp) => {
       if (!mineOnly) return true;
+      if (user.appRole === 'ADMIN' && !user.team) return true;
       if (user.personId && disp.recipientId === user.personId) return true;
       if (user.team && disp.recipientTeam === user.team) return true;
       return false;

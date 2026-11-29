@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './lib/queryClient';
 import { LandingPage } from './pages/LandingPage';
 import { AuthPage } from './pages/AuthPage';
 import { useAppStore } from './store/useAppStore';
@@ -8,8 +9,6 @@ import { useAppStore } from './store/useAppStore';
 const WorkspaceShell = lazy(() =>
   import('./pages/WorkspaceShell').then((m) => ({ default: m.WorkspaceShell }))
 );
-
-const queryClient = new QueryClient();
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },

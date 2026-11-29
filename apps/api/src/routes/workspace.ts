@@ -119,8 +119,15 @@ export function createWorkspaceRouter(io?: SocketServer): Router {
   });
 
   router.patch('/notifications/:id/read', async (req, res) => {
+    const existing = await prisma.taskNotification.findFirst({
+      where: { id: String(req.params.id), recipientId: req.user!.userId },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Notification not found' });
+      return;
+    }
     const notif = await prisma.taskNotification.update({
-      where: { id: String(req.params.id) },
+      where: { id: existing.id },
       data: { read: true },
     });
     res.json({ notification: notif });

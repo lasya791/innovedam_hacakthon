@@ -29,7 +29,7 @@ services:
         fromService:
           type: web
           name: onestop-ai
-          property: hostport
+          property: host
       - key: JWT_SECRET
         generateValue: true
       - key: JWT_EXPIRES_IN

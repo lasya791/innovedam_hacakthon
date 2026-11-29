@@ -6,11 +6,13 @@ import { prisma } from '../lib/prisma';
 import { asyncHandler } from '../lib/asyncHandler';
 import { requireAuth, requireRole } from '../middleware/auth';
 import {
+  clearFailedLoginAttempts,
   getClientIp,
   getFirewallSnapshot,
   payloadFirewall,
   recordSecurityEvent,
 } from '../middleware/firewall';
+import { createPasswordResetToken } from '../services/authRecovery';
 
 export const governanceRouter = Router();
 
@@ -152,7 +154,7 @@ governanceRouter.get(
 
     const teamFilter = authorizedTeams ? { team: { in: allowedTeamList } } : {};
 
-    const [users, invites, employees, openWorkItems, successionRequests, auditLogs] =
+    const [users, invites, employees, openWorkItems, successionRequests, auditLogs, orgRecord] =
       await Promise.all([
         prisma.user.findMany({
           where: { ...orgFilter, ...teamFilter },
@@ -195,6 +197,9 @@ governanceRouter.get(
           orderBy: { createdAt: 'desc' },
           take: 40,
         }),
+        actor.organizationId
+          ? prisma.organization.findUnique({ where: { id: actor.organizationId } })
+          : Promise.resolve(null),
       ]);
 
     const openWorkByOwner: Record<string, number> = {};
@@ -232,6 +237,14 @@ governanceRouter.get(
     res.json({
       organizationId: actor.organizationId ?? null,
       organizationName: actor.organizationName ?? null,
+      organization: orgRecord
+        ? {
+            id: orgRecord.id,
+            name: orgRecord.name,
+            slug: orgRecord.slug,
+            requireApproval: orgRecord.requireApproval,
+          }
+        : null,
       clusterScope: isAdmin ? 'ALL_TEAMS' : allowedTeamList.join(', ') || actor.team || 'None',
       authorizedTeams: allowedTeamList,
       teams: orgTeams,
@@ -835,6 +848,7 @@ governanceRouter.patch(
     });
 
     void recordSecurityEvent({
+      organizationId: actor.organizationId ?? null,
       eventType: nextStatus === 'OFFBOARDED' ? 'USER_OFFBOARDED' : 'USER_UPDATED',
       actorEmail: actor.email,
       actorRole: actor.appRole,
@@ -845,6 +859,98 @@ governanceRouter.patch(
     });
 
     res.json(result);
+  })
+);
+
+// Update organization onboarding policy (Open Instant Join vs Admin Approval Required)
+governanceRouter.patch(
+  '/organization',
+  requireRole('ADMIN'),
+  asyncHandler(async (req, res) => {
+    const parsed = z
+      .object({
+        requireApproval: z.boolean(),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: parsed.error.flatten() });
+      return;
+    }
+    if (!req.user!.organizationId) {
+      res.status(400).json({ error: 'Legacy workspace without an Organization record cannot toggle org policy.' });
+      return;
+    }
+    const updated = await prisma.organization.update({
+      where: { id: req.user!.organizationId },
+      data: { requireApproval: parsed.data.requireApproval },
+    });
+    void recordSecurityEvent({
+      organizationId: updated.id,
+      eventType: 'ORG_POLICY_UPDATED',
+      actorEmail: req.user!.email,
+      actorRole: 'ADMIN',
+      ipAddress: getClientIp(req),
+      severity: 'INFO',
+      detail: `Updated onboarding policy: requireApproval=${updated.requireApproval}`,
+    });
+    res.json({ organization: updated });
+  })
+);
+
+// Admin / Manager issues a one-time 15-minute password reset link for a teammate in their organization
+governanceRouter.post(
+  '/users/:id/reset-link',
+  asyncHandler(async (req, res) => {
+    const id = String(req.params.id);
+    const target = await prisma.user.findUnique({ where: { id } });
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    const actor = req.user!;
+    if ((target.organizationId ?? null) !== (actor.organizationId ?? null)) {
+      res.status(403).json({ error: 'Target user belongs to another organization.' });
+      return;
+    }
+    const orgTeams = await ensureOrgTeamsSynced();
+    const authorizedTeams = getAuthorizedTeamsForActor({
+      actorUserId: actor.userId,
+      actorRole: actor.appRole,
+      actorTeam: actor.team,
+      actorSupervisedTeams: actor.supervisedTeams,
+      orgTeams,
+    });
+    if (
+      !canManageTarget({
+        actorRole: actor.appRole,
+        authorizedTeams,
+        targetRole: target.appRole as AppRole,
+        targetTeam: target.team,
+      })
+    ) {
+      res.status(403).json({ error: 'Target user is outside your cluster authority' });
+      return;
+    }
+
+    const { rawToken, expiresAt } = await createPasswordResetToken(target.id, 15);
+    clearFailedLoginAttempts(target.email);
+
+    void recordSecurityEvent({
+      organizationId: actor.organizationId ?? null,
+      eventType: 'ADMIN_RESET_LINK_ISSUED',
+      actorEmail: actor.email,
+      actorRole: actor.appRole,
+      team: target.team,
+      ipAddress: getClientIp(req),
+      severity: 'INFO',
+      detail: `Issued 15-minute credential reset link for ${target.email}`,
+    });
+
+    res.json({
+      resetPath: `/auth?mode=reset&token=${encodeURIComponent(rawToken)}`,
+      expiresAt,
+      email: target.email,
+    });
   })
 );
 

@@ -6,10 +6,30 @@ import { buildAiServiceUrl } from '../lib/env';
 import { asyncHandler } from '../lib/asyncHandler';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { analyzeDecisionRipple, scoreRippleBenchmark } from '../services/rippleEngine';
+import { parseRippleWorkbookNode } from '../services/xlsxParser';
 import { cancelCalendarEventsForDecision } from '../services/googleCalendar';
 
 export const rippleRouter = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024 } });
+
+async function parseRippleUpload(file: Express.Multer.File) {
+  try {
+    const form = new FormData();
+    const blob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype });
+    form.append('file', blob, file.originalname);
+    const aiRes = await fetch(buildAiServiceUrl('ripple/ingest'), {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(8000),
+    });
+    if (aiRes.ok) {
+      return await aiRes.json();
+    }
+  } catch {
+    // Fall back to native SheetJS TypeScript parser whenever Python AI service is offline or cold-starting
+  }
+  return parseRippleWorkbookNode(file.buffer);
+}
 
 rippleRouter.use(requireAuth);
 
@@ -28,124 +48,138 @@ rippleRouter.post(
       return;
     }
 
-    const form = new FormData();
-    const blob = new Blob([new Uint8Array(req.file.buffer)], { type: req.file.mimetype });
-    form.append('file', blob, req.file.originalname);
-
     let parsed: any;
     try {
-      const aiRes = await fetch(buildAiServiceUrl('ripple/ingest'), { method: 'POST', body: form });
-      if (!aiRes.ok) {
-        res.status(502).json({ error: await aiRes.text() });
-        return;
-      }
-      parsed = await aiRes.json();
+      parsed = await parseRippleUpload(req.file);
     } catch (err: any) {
-      res.status(503).json({ error: 'Python AI service unreachable on :8000', details: err?.message });
+      res.status(400).json({ error: `Invalid .xlsx workbook: ${err?.message || 'parse failed'}` });
       return;
     }
 
     const isIncremental = Boolean(parsed.incremental_decisions_only);
 
-    await prisma.$transaction(async (tx) => {
-      if (!isIncremental) {
-        await tx.rippleActionLog.deleteMany();
-        await tx.rippleDispatch.deleteMany();
-        await tx.businessDecision.deleteMany();
-        await tx.rippleDependency.deleteMany();
-        await tx.rippleWorkItem.deleteMany();
-        await tx.rippleEmployee.deleteMany();
+    // Sort decisions sequentially in timestamp order so reversal references stay consistent
+    const sortedDecisions = [...(parsed.decisions || [])]
+      .filter((d: any) => d.decision_id)
+      .sort((a: any, b: any) => new Date(a.timestamp || 0).getTime() - new Date(b.timestamp || 0).getTime());
 
-        if (parsed.employees?.length) {
-          await tx.rippleEmployee.createMany({
-            data: parsed.employees
-              .filter((e: any) => e.employee_id)
-              .map((e: any) => ({
-                employeeId: e.employee_id,
-                team: e.team || 'General',
-                role: e.role || 'Associate',
-                managerId: e.manager_id || null,
-                clearance: e.clearance || 'Internal',
+    await prisma.$transaction(
+      async (tx) => {
+        if (!isIncremental) {
+          await tx.rippleActionLog.deleteMany();
+          await tx.rippleDispatch.deleteMany();
+          await tx.businessDecision.deleteMany();
+          await tx.rippleDependency.deleteMany();
+          await tx.rippleWorkItem.deleteMany();
+          await tx.rippleEmployee.deleteMany();
+
+          if (parsed.employees?.length) {
+            await tx.rippleEmployee.createMany({
+              data: parsed.employees
+                .filter((e: any) => e.employee_id)
+                .map((e: any) => ({
+                  employeeId: e.employee_id,
+                  team: e.team || 'General',
+                  role: e.role || 'Associate',
+                  managerId: e.manager_id || null,
+                  clearance: e.clearance || 'Internal',
+                })),
+              skipDuplicates: true,
+            });
+          }
+
+          if (parsed.work_items?.length) {
+            await tx.rippleWorkItem.createMany({
+              data: parsed.work_items
+                .filter((w: any) => w.work_id)
+                .map((w: any) => ({
+                  workId: w.work_id,
+                  programId: w.program_id,
+                  deliverable: w.deliverable || '',
+                  ownerId: w.owner_id,
+                  team: w.team || '',
+                  status: w.status || 'Open',
+                  dueDate: w.due_date ? String(w.due_date).slice(0, 10) : null,
+                  visibility: w.visibility || 'Internal',
+                })),
+              skipDuplicates: true,
+            });
+          }
+
+          if (parsed.dependencies?.length) {
+            await tx.rippleDependency.createMany({
+              data: parsed.dependencies
+                .filter((dep: any) => dep.dependent_work_id && dep.prerequisite_work_id)
+                .map((dep: any) => ({
+                  dependentWorkId: dep.dependent_work_id,
+                  prerequisiteWorkId: dep.prerequisite_work_id,
+                  relationship: dep.relationship || 'requires',
+                })),
+              skipDuplicates: true,
+            });
+          }
+
+          if (sortedDecisions.length > 0) {
+            await tx.businessDecision.createMany({
+              data: sortedDecisions.map((d: any) => ({
+                decisionId: d.decision_id,
+                timestamp: d.timestamp ? new Date(d.timestamp) : new Date(),
+                programId: d.program_id,
+                rootWorkId: d.root_work_id,
+                deciderId: d.decider_id,
+                decisionType: d.decision_type,
+                status: d.status || 'Draft',
+                visibility: d.visibility || 'Internal',
+                reversesId: d.reverses_id || null,
+                decisionText: d.decision_text || '',
               })),
-            skipDuplicates: true,
-          });
+              skipDuplicates: true,
+            });
+          }
+        } else {
+          for (const d of sortedDecisions) {
+            await tx.businessDecision.upsert({
+              where: { decisionId: d.decision_id },
+              update: {
+                timestamp: d.timestamp ? new Date(d.timestamp) : new Date(),
+                programId: d.program_id,
+                rootWorkId: d.root_work_id,
+                deciderId: d.decider_id,
+                decisionType: d.decision_type,
+                status: d.status || 'Draft',
+                visibility: d.visibility || 'Internal',
+                reversesId: d.reverses_id || null,
+                decisionText: d.decision_text || '',
+              },
+              create: {
+                decisionId: d.decision_id,
+                timestamp: d.timestamp ? new Date(d.timestamp) : new Date(),
+                programId: d.program_id,
+                rootWorkId: d.root_work_id,
+                deciderId: d.decider_id,
+                decisionType: d.decision_type,
+                status: d.status || 'Draft',
+                visibility: d.visibility || 'Internal',
+                reversesId: d.reverses_id || null,
+                decisionText: d.decision_text || '',
+              },
+            });
+          }
         }
 
-        if (parsed.work_items?.length) {
-          await tx.rippleWorkItem.createMany({
-            data: parsed.work_items
-              .filter((w: any) => w.work_id)
-              .map((w: any) => ({
-                workId: w.work_id,
-                programId: w.program_id,
-                deliverable: w.deliverable || '',
-                ownerId: w.owner_id,
-                team: w.team || '',
-                status: w.status || 'Open',
-                dueDate: w.due_date ? String(w.due_date).slice(0, 10) : null,
-                visibility: w.visibility || 'Internal',
-              })),
-            skipDuplicates: true,
+        if (sortedDecisions.length > 0) {
+          await tx.rippleActionLog.createMany({
+            data: sortedDecisions.map((d: any) => ({
+              decisionId: d.decision_id,
+              actor: req.user!.name,
+              eventType: 'INGESTED',
+              detail: `${d.status || 'Draft'} ${d.decision_type} (${d.visibility || 'Internal'}) ingested from ${req.file!.originalname}`,
+            })),
           });
         }
-
-        if (parsed.dependencies?.length) {
-          await tx.rippleDependency.createMany({
-            data: parsed.dependencies
-              .filter((dep: any) => dep.dependent_work_id && dep.prerequisite_work_id)
-              .map((dep: any) => ({
-                dependentWorkId: dep.dependent_work_id,
-                prerequisiteWorkId: dep.prerequisite_work_id,
-                relationship: dep.relationship || 'requires',
-              })),
-            skipDuplicates: true,
-          });
-        }
-      }
-
-      // Process decisions sequentially in timestamp order so reversal references exist
-      const sortedDecisions = [...(parsed.decisions || [])]
-        .filter((d: any) => d.decision_id)
-        .sort((a: any, b: any) => new Date(a.timestamp || 0).getTime() - new Date(b.timestamp || 0).getTime());
-
-      for (const d of sortedDecisions) {
-        await tx.businessDecision.upsert({
-          where: { decisionId: d.decision_id },
-          update: {
-            timestamp: d.timestamp ? new Date(d.timestamp) : new Date(),
-            programId: d.program_id,
-            rootWorkId: d.root_work_id,
-            deciderId: d.decider_id,
-            decisionType: d.decision_type,
-            status: d.status || 'Draft',
-            visibility: d.visibility || 'Internal',
-            reversesId: d.reverses_id || null,
-            decisionText: d.decision_text || '',
-          },
-          create: {
-            decisionId: d.decision_id,
-            timestamp: d.timestamp ? new Date(d.timestamp) : new Date(),
-            programId: d.program_id,
-            rootWorkId: d.root_work_id,
-            deciderId: d.decider_id,
-            decisionType: d.decision_type,
-            status: d.status || 'Draft',
-            visibility: d.visibility || 'Internal',
-            reversesId: d.reverses_id || null,
-            decisionText: d.decision_text || '',
-          },
-        });
-
-        await tx.rippleActionLog.create({
-          data: {
-            decisionId: d.decision_id,
-            actor: req.user!.name,
-            eventType: 'INGESTED',
-            detail: `${d.status || 'Draft'} ${d.decision_type} (${d.visibility || 'Internal'}) ingested from ${req.file!.originalname}`,
-          },
-        });
-      }
-    });
+      },
+      { maxWait: 15_000, timeout: 60_000 }
+    );
 
     res.status(201).json({
       status: isIncremental ? 'INCREMENTAL_INGESTED' : 'INGESTED',
@@ -599,15 +633,13 @@ rippleRouter.post(
     let truthRows: any[] = [];
 
     if (req.file) {
-      const form = new FormData();
-      const blob = new Blob([new Uint8Array(req.file.buffer)], { type: req.file.mimetype });
-      form.append('file', blob, req.file.originalname);
-      const aiRes = await fetch(buildAiServiceUrl('ripple/ingest'), { method: 'POST', body: form });
-      if (!aiRes.ok) {
-        res.status(502).json({ error: await aiRes.text() });
+      let parsed: any;
+      try {
+        parsed = await parseRippleUpload(req.file);
+      } catch (err: any) {
+        res.status(400).json({ error: `Invalid Jury .xlsx workbook: ${err?.message || 'parse failed'}` });
         return;
       }
-      const parsed: any = await aiRes.json();
       if (!parsed.incremental_decisions_only) {
         if (parsed.employees?.length) {
           evalEmployees = parsed.employees.filter((e: any) => e.employee_id).map((e: any) => ({
@@ -655,16 +687,36 @@ rippleRouter.post(
           decisionText: d.decision_text || '',
         }));
         truthRows = parsed.decisions
-          .filter((d: any) => d.expected_work_ids || d.expected_recipient_ids)
-          .map((d: any) => ({
-            decision_id: d.decision_id,
-            expected_work_ids: d.expected_work_ids
-              ? String(d.expected_work_ids).split(/[;,]/).map((s: string) => s.trim()).filter(Boolean)
-              : undefined,
-            expected_recipient_ids: d.expected_recipient_ids
-              ? String(d.expected_recipient_ids).split(/[;,]/).map((s: string) => s.trim()).filter(Boolean)
-              : undefined,
-          }));
+          .filter(
+            (d: any) =>
+              d.expected_work_ids ||
+              d.expected_affected_work ||
+              d.expected_recipient_ids ||
+              d.expected_stakeholders ||
+              d.expected_triggers_actions !== undefined ||
+              d.expected_redacted !== undefined
+          )
+          .map((d: any) => {
+            const rawWork = d.expected_work_ids ?? d.expected_affected_work;
+            const rawRecipients = d.expected_recipient_ids ?? d.expected_stakeholders;
+            const parseBool = (val: any) =>
+              val === undefined || val === null
+                ? undefined
+                : typeof val === 'boolean'
+                ? val
+                : String(val).trim().toLowerCase() === 'true';
+            return {
+              decision_id: d.decision_id,
+              expected_work_ids: rawWork
+                ? String(rawWork).split(/[;,]/).map((s: string) => s.trim()).filter(Boolean)
+                : undefined,
+              expected_recipient_ids: rawRecipients
+                ? String(rawRecipients).split(/[;,]/).map((s: string) => s.trim()).filter(Boolean)
+                : undefined,
+              expected_triggers_actions: parseBool(d.expected_triggers_actions),
+              expected_redacted: parseBool(d.expected_redacted),
+            };
+          });
         targetDecisions = mapped;
       }
     }

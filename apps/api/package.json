@@ -9,6 +9,8 @@
     "start:prod": "prisma db push --skip-generate && node dist/server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "vercel:db-push": "node -e \"if (process.env.DATABASE_URL) require('child_process').execSync('npx prisma db push --skip-generate', { stdio: 'inherit' });\"",
+    "reset:users": "tsx prisma/resetUsers.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -21,8 +23,10 @@
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.0",
+    "nodemailer": "^10.6.1",
     "prisma": "^6.2.1",
     "socket.io": "^4.8.1",
+    "xlsx": "^0.18.5",
     "zod": "^3.24.2"
   },
   "devDependencies": {
@@ -32,6 +36,7 @@
     "@types/jsonwebtoken": "^9.0.7",
     "@types/multer": "^2.0.0",
     "@types/node": "^22.10.7",
+    "@types/nodemailer": "^8.0.2",
     "prisma": "^6.2.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",

@@ -11,7 +11,7 @@
       "root": "apps/api",
       "framework": "express",
       "entrypoint": "src/index.ts",
-      "buildCommand": "cd ../.. && npm --workspace=@nexus/shared run build && npx --workspace=@nexus/api prisma generate && npm --workspace=@nexus/api run build",
+      "buildCommand": "cd ../.. && npm --workspace=@nexus/shared run build && npx --workspace=@nexus/api prisma generate && npm --workspace=@nexus/api run vercel:db-push && npm --workspace=@nexus/api run build",
       "bindings": [
         {
           "type": "service",

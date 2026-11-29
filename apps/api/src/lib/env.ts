@@ -16,6 +16,9 @@ function normalizeServiceBaseUrl(rawValue?: string): string {
   if (raw.startsWith('http://') || raw.startsWith('https://')) {
     return raw;
   }
+  if (raw.includes('.onrender.com') || raw.includes('.vercel.app')) {
+    return `https://${raw.replace(/:443$/, '')}`;
+  }
   return `http://${raw}`;
 }
 
@@ -58,4 +61,11 @@ export const env = {
   GOOGLE_REDIRECT_URI:
     process.env.GOOGLE_REDIRECT_URI ||
     (vercelOrigins[0] ? `${vercelOrigins[0]}/api/calendar/google/callback` : 'http://localhost:4000/api/calendar/google/callback'),
+  RESEND_API_KEY: process.env.RESEND_API_KEY || '',
+  EMAIL_FROM: process.env.EMAIL_FROM || 'OneStop <noreply@onestop.local>',
+  SMTP_HOST: process.env.SMTP_HOST || '',
+  SMTP_PORT: Number(process.env.SMTP_PORT || 587),
+  SMTP_SECURE: process.env.SMTP_SECURE === 'true',
+  SMTP_USER: process.env.SMTP_USER || '',
+  SMTP_PASS: process.env.SMTP_PASS || '',
 };

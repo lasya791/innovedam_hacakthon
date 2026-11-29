@@ -103,9 +103,29 @@ function TeamIcon({ team, className = 'h-3.5 w-3.5' }: { team: string; className
 }
 
 export function WorkspaceShell() {
-  const { user, logout, theme, toggleTheme } = useAppStore();
+  const { user, token, setAuth, logout, theme, toggleTheme } = useAppStore();
   const qc = useQueryClient();
   const searchRef = useRef<HTMLInputElement>(null);
+
+  const [showAccountModal, setShowAccountModal] = useState(false);
+  const [regeneratedCode, setRegeneratedCode] = useState<string | null>(null);
+  const [regenBusy, setRegenBusy] = useState(false);
+
+  // Keep user role, team, and organization synced live on workspace reload
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    apiFetch<{ user: any }>('/api/auth/me')
+      .then((res) => {
+        if (!cancelled && res?.user) {
+          setAuth(token, res.user);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [token, setAuth]);
 
   const [filter, setFilter] = useState<InboxFilter>('all');
   const [workspaceSection, setWorkspaceSection] = useState<
@@ -125,6 +145,8 @@ export function WorkspaceShell() {
 
   const [showNewModal, setShowNewModal] = useState(false);
   const [editingDecisionId, setEditingDecisionId] = useState<string | null>(null);
+  const [decisionModalError, setDecisionModalError] = useState<string | null>(null);
+  const [savingDecision, setSavingDecision] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [showEvalModal, setShowEvalModal] = useState(false);
   const [showAccessModal, setShowAccessModal] = useState(false);
@@ -310,6 +332,8 @@ export function WorkspaceShell() {
 
   async function handleCreateOrEditDecision(e: React.FormEvent) {
     e.preventDefault();
+    setDecisionModalError(null);
+    setSavingDecision(true);
     try {
       const payload = {
         ...newDec,
@@ -335,14 +359,25 @@ export function WorkspaceShell() {
       qc.invalidateQueries({ queryKey: ['ripple-decisions'] });
       qc.invalidateQueries({ queryKey: ['ripple-decision-detail'] });
     } catch (err: any) {
-      setStatusMsg({ text: err.message || 'Could not save decision', tone: 'err' });
+      const msg = err.message || 'Could not save decision';
+      setDecisionModalError(msg);
+      setStatusMsg({ text: msg, tone: 'err' });
+    } finally {
+      setSavingDecision(false);
     }
   }
 
   function openNewDecisionModal() {
     setEditingDecisionId(null);
+    setDecisionModalError(null);
+    const maxNum = decisions.reduce((max, d) => {
+      const m = String(d.decisionId || '').match(/^B(\d+)$/i);
+      const n = m ? parseInt(m[1], 10) : 0;
+      return n > max ? n : max;
+    }, decisions.length);
+    const nextNum = maxNum + 1;
     setNewDec({
-      decisionId: `B${String(Math.floor(61 + Math.random() * 30))}`,
+      decisionId: `B${String(nextNum).padStart(3, '0')}`,
       programId: 'P001',
       rootWorkId: 'W001',
       decisionType: 'Budget revision',
@@ -363,6 +398,7 @@ export function WorkspaceShell() {
       });
       return;
     }
+    setDecisionModalError(null);
     setEditingDecisionId(analysis.decisionId);
     setNewDec({
       decisionId: analysis.decisionId,
@@ -532,12 +568,16 @@ export function WorkspaceShell() {
             <LogOut className="h-4 w-4" />
           </button>
 
-          <div
-            title={`${user?.name || 'User'} · ${user?.appRole || 'STAFF'}`}
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-card)] text-[11px] font-semibold"
+          <button
+            onClick={() => {
+              setRegeneratedCode(null);
+              setShowAccountModal(true);
+            }}
+            title={`${user?.name || 'User'} · ${user?.appRole || 'STAFF'} (Account & Recovery Code)`}
+            className="flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-card)] text-[11px] font-semibold hover:border-indigo-400 transition"
           >
             {(user?.name || 'O').charAt(0).toUpperCase()}
-          </div>
+          </button>
         </div>
       </aside>
 
@@ -813,6 +853,7 @@ export function WorkspaceShell() {
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) handleFileImport(f);
+                    e.target.value = '';
                   }}
                 />
               </label>
@@ -1556,12 +1597,21 @@ export function WorkspaceShell() {
                 onClick={() => {
                   setShowNewModal(false);
                   setEditingDecisionId(null);
+                  setDecisionModalError(null);
                 }}
                 className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
+            {decisionModalError && (
+              <div
+                className="rounded-lg px-3 py-2 text-[12px]"
+                style={{ backgroundColor: 'var(--pill-rose-bg)', color: 'var(--pill-rose-fg)' }}
+              >
+                {decisionModalError}
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-3 text-[12px]">
               <div>
                 <label className="block text-[var(--text-muted)] mb-1">Decision ID</label>
@@ -1660,17 +1710,21 @@ export function WorkspaceShell() {
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setShowNewModal(false)}
+                onClick={() => {
+                  setShowNewModal(false);
+                  setEditingDecisionId(null);
+                }}
                 className="rounded-xl border border-[var(--border-subtle)] px-4 py-1.5 text-[12px]"
               >
                 Cancel
               </button>
               <button
                 type="submit"
+                disabled={savingDecision}
                 style={{ backgroundColor: 'var(--cta-bg)', color: 'var(--cta-fg)' }}
-                className="rounded-xl px-4 py-1.5 text-[12px] font-semibold"
+                className="rounded-xl px-4 py-1.5 text-[12px] font-semibold disabled:opacity-50"
               >
-                Submit Decision
+                {savingDecision ? 'Saving...' : editingDecisionId ? 'Save Changes' : 'Submit Decision'}
               </button>
             </div>
           </form>
@@ -1708,6 +1762,7 @@ export function WorkspaceShell() {
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) handleRunBenchmark(f);
+                    e.target.value = '';
                   }}
                 />
               </label>
@@ -1766,6 +1821,82 @@ export function WorkspaceShell() {
           }}
           onToast={(text, tone) => setStatusMsg({ text, tone })}
         />
+      )}
+
+      {user && showAccountModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-6 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="h-5 w-5 text-emerald-400" />
+                <h3 className="text-[15px] font-semibold">Account &amp; Credential Recovery</h3>
+              </div>
+              <button
+                onClick={() => setShowAccountModal(false)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--bg-subcard)]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subcard)] p-3.5 text-[12px] space-y-1">
+              <div className="font-semibold text-[var(--text-primary)]">{user.name}</div>
+              <div className="text-[var(--text-muted)]">{user.email}</div>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                Organization: <strong>{user.organizationName || 'Workspace'}</strong> · Team:{' '}
+                <strong>{user.team || (user.appRole === 'ADMIN' ? 'All Organization Teams' : '—')}</strong> · Role:{' '}
+                <span className="font-mono">{user.appRole}</span>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-[12px]">
+              <p className="text-[var(--text-secondary)]">
+                Generate a personal <strong>Backup Recovery Code</strong> so you can reset your password anytime without waiting for email delivery.
+              </p>
+
+              {regeneratedCode ? (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 space-y-2">
+                  <div className="text-[11px] text-emerald-300 font-medium">
+                    Save this backup recovery code now (shown once):
+                  </div>
+                  <div className="flex items-center justify-between gap-2 rounded-lg bg-black/30 px-3 py-2 font-mono text-[13px] text-white">
+                    <span>{regeneratedCode}</span>
+                    <button
+                      onClick={() => {
+                        navigator.clipboard?.writeText(regeneratedCode);
+                        setStatusMsg({ text: 'Backup recovery code copied', tone: 'ok' });
+                      }}
+                      className="text-[11px] font-sans text-indigo-300 hover:underline"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  disabled={regenBusy}
+                  onClick={async () => {
+                    setRegenBusy(true);
+                    try {
+                      const res = await apiFetch<{ recoveryCode: string }>('/api/auth/recovery-code/regenerate', {
+                        method: 'POST',
+                      });
+                      setRegeneratedCode(res.recoveryCode);
+                    } catch (err: any) {
+                      setStatusMsg({ text: err.message || 'Could not generate recovery code', tone: 'err' });
+                    } finally {
+                      setRegenBusy(false);
+                    }
+                  }}
+                  style={{ backgroundColor: 'var(--cta-bg)', color: 'var(--cta-fg)' }}
+                  className="w-full rounded-xl py-2 text-[12px] font-semibold hover:opacity-90 disabled:opacity-50"
+                >
+                  {regenBusy ? 'Generating...' : 'Generate New Backup Recovery Code'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

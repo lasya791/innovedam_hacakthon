@@ -30,6 +30,23 @@ function resolveWebDistDir(): string | null {
   return null;
 }
 
+function isAllowedOrigin(origin: string | undefined, hostHeader?: string | string[]): boolean {
+  if (!origin) return true;
+  if (env.CORS_ORIGINS.includes(origin)) return true;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  if (/^https:\/\/[a-z0-9-]+\.(vercel\.app|onrender\.com)$/i.test(origin)) return true;
+  const host = Array.isArray(hostHeader) ? hostHeader[0] : hostHeader;
+  if (host) {
+    try {
+      const parsed = new URL(origin);
+      if (parsed.host === host) return true;
+    } catch {
+      // Ignore malformed origin header
+    }
+  }
+  return false;
+}
+
 export function createApp(io?: SocketServer) {
   const app = express();
   app.set('trust proxy', 1);
@@ -39,7 +56,14 @@ export function createApp(io?: SocketServer) {
       crossOriginEmbedderPolicy: false,
     })
   );
-  app.use(cors({ origin: env.CORS_ORIGINS, credentials: true }));
+  app.use((req, res, next) =>
+    cors({
+      origin(origin, callback) {
+        callback(null, isAllowedOrigin(origin, req.headers['x-forwarded-host'] || req.headers.host));
+      },
+      credentials: true,
+    })(req, res, next)
+  );
   app.use(express.json({ limit: '10mb' }));
 
   app.get('/api/health', async (_req, res) => {

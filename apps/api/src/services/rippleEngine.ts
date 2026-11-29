@@ -354,9 +354,10 @@ export function scoreRippleBenchmark(params: {
 
     // Check R1-R5 invariants + optional truth key
     const r4NoLeak =
-      d.visibility !== 'Confidential' ||
-      (!internalView.displayText.includes(d.decisionText) &&
-        internalView.notifiedStakeholders.every((s) => !s.safeMessage.includes(d.decisionText)));
+      (d.visibility !== 'Confidential' ||
+        (!internalView.displayText.includes(d.decisionText) &&
+          internalView.notifiedStakeholders.every((s) => !s.safeMessage.includes(d.decisionText)))) &&
+      (truth?.expected_redacted === undefined || internalView.redactedForViewer === truth.expected_redacted);
 
     const stakeholderScore = truth?.expected_recipient_ids
       ? truth.expected_recipient_ids.filter((id) => gotRecipients.has(id)).length /
@@ -376,7 +377,9 @@ export function scoreRippleBenchmark(params: {
 
     const reversalDraftScore =
       (d.status === 'Draft' ? !fullView.triggersActions && fullView.notifiedStakeholdersCount === 0 : true) &&
-      (fullView.isReversal ? fullView.notifiedStakeholders.every((s) => s.actionType === 'WITHDRAW_AND_REVIEW') : true)
+      (fullView.isReversal ? fullView.notifiedStakeholders.every((s) => s.actionType === 'WITHDRAW_AND_REVIEW') : true) &&
+      (truth?.expected_triggers_actions === undefined ||
+        fullView.triggersActions === truth.expected_triggers_actions)
         ? 1
         : 0;
 

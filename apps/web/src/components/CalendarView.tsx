@@ -25,6 +25,13 @@ interface CalendarViewProps {
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+function toLocalDateKey(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 export function CalendarView({
   effectiveClearance,
   appRole,
@@ -36,16 +43,17 @@ export function CalendarView({
   const isPrivileged = appRole === 'ADMIN' || appRole === 'MANAGER';
 
   const now = new Date();
+  const todayKey = toLocalDateKey(now);
   const [cursorYear, setCursorYear] = useState(now.getFullYear());
   const [cursorMonth, setCursorMonth] = useState(now.getMonth());
-  const [selectedDay, setSelectedDay] = useState(now.toISOString().slice(0, 10));
+  const [selectedDay, setSelectedDay] = useState(todayKey);
   const [syncing, setSyncing] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showSetupHelp, setShowSetupHelp] = useState(false);
 
   // Add event form
   const [evtTitle, setEvtTitle] = useState('');
-  const [evtDate, setEvtDate] = useState(now.toISOString().slice(0, 10));
+  const [evtDate, setEvtDate] = useState(todayKey);
   const [evtStart, setEvtStart] = useState('10:00');
   const [evtEnd, setEvtEnd] = useState('11:00');
   const [evtDesc, setEvtDesc] = useState('');
@@ -72,18 +80,15 @@ export function CalendarView({
     for (let i = 0; i < startOffset; i++) {
       const d = new Date(cursorYear, cursorMonth, 1 - (startOffset - i));
       cells.push({
-        dateKey: d.toISOString().slice(0, 10),
+        dateKey: toLocalDateKey(d),
         dayNum: d.getDate(),
         inMonth: false,
       });
     }
     for (let d = 1; d <= daysInMonth; d++) {
       const dt = new Date(cursorYear, cursorMonth, d);
-      const yyyy = dt.getFullYear();
-      const mm = String(dt.getMonth() + 1).padStart(2, '0');
-      const dd = String(d).padStart(2, '0');
       cells.push({
-        dateKey: `${yyyy}-${mm}-${dd}`,
+        dateKey: toLocalDateKey(dt),
         dayNum: d,
         inMonth: true,
       });
@@ -93,7 +98,7 @@ export function CalendarView({
       const d = new Date(`${last.dateKey}T12:00:00`);
       d.setDate(d.getDate() + 1);
       cells.push({
-        dateKey: d.toISOString().slice(0, 10),
+        dateKey: toLocalDateKey(d),
         dayNum: d.getDate(),
         inMonth: false,
       });
@@ -104,7 +109,7 @@ export function CalendarView({
   const eventsByDay = useMemo(() => {
     const map = new Map<string, any[]>();
     for (const ev of events) {
-      const dayKey = new Date(ev.startAt).toISOString().slice(0, 10);
+      const dayKey = toLocalDateKey(new Date(ev.startAt));
       const list = map.get(dayKey) ?? [];
       list.push(ev);
       map.set(dayKey, list);
@@ -322,7 +327,7 @@ export function CalendarView({
           <p className="text-[var(--text-secondary)]">
             1. Enable <strong>Google Calendar API</strong> in Google Cloud Console and create an OAuth 2.0 Web Client with redirect URI{' '}
             <code className="rounded bg-[var(--bg-subcard)] px-1.5 py-0.5 font-mono">
-              http://localhost:4000/api/calendar/google/callback
+              {typeof window !== 'undefined' ? window.location.origin : 'http://localhost:4000'}/api/calendar/google/callback
             </code>.
           </p>
           <p className="text-[var(--text-secondary)]">

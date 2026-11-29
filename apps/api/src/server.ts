@@ -8,7 +8,18 @@ import type { AuthPayload } from './middleware/auth';
 const httpServer = http.createServer();
 const io = new SocketServer(httpServer, {
   cors: {
-    origin: env.CORS_ORIGINS,
+    origin(origin, callback) {
+      if (
+        !origin ||
+        env.CORS_ORIGINS.includes(origin) ||
+        /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin) ||
+        /^https:\/\/[a-z0-9-]+\.(vercel\.app|onrender\.com)$/i.test(origin)
+      ) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
     credentials: true,
   },
 });

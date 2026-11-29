@@ -59,9 +59,10 @@ export function GovernanceModal({
   // Invite form state
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteTeam, setInviteTeam] = useState(user.team || 'Engineering');
-  const [inviteRole, setInviteRole] = useState<'MANAGER' | 'TEAM_LEAD' | 'STAFF' | 'EXTERNAL'>('STAFF');
+  const [inviteRole, setInviteRole] = useState<'ADMIN' | 'MANAGER' | 'TEAM_LEAD' | 'STAFF' | 'EXTERNAL'>('STAFF');
   const [invitePersonId, setInvitePersonId] = useState('');
   const [emailPreview, setEmailPreview] = useState<any | null>(null);
+  const [lastResetLink, setLastResetLink] = useState<{ email: string; url: string } | null>(null);
 
   // Team & hierarchy creation state
   const [newTeamName, setNewTeamName] = useState('');
@@ -349,6 +350,44 @@ export function GovernanceModal({
     }
   }
 
+  async function handleIssueResetLink(u: any) {
+    setBusyId(u.id);
+    try {
+      const res = await apiFetch<{ resetPath: string; email: string }>(
+        `/api/governance/users/${u.id}/reset-link`,
+        { method: 'POST' }
+      );
+      const url = `${window.location.origin}${res.resetPath}`;
+      setLastResetLink({ email: res.email, url });
+      onToast(`Generated 15-minute password reset link for ${res.email}`, 'ok');
+    } catch (err: any) {
+      onToast(err.message || 'Failed to generate reset link', 'err');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleToggleOrgPolicy(nextRequireApproval: boolean) {
+    setBusyId('org-policy');
+    try {
+      await apiFetch('/api/governance/organization', {
+        method: 'PATCH',
+        body: JSON.stringify({ requireApproval: nextRequireApproval }),
+      });
+      onToast(
+        nextRequireApproval
+          ? 'Walk-in signups now require Admin approval.'
+          : 'Walk-in Teammate signups now activate immediately.',
+        'ok'
+      );
+      await refreshAll();
+    } catch (err: any) {
+      onToast(err.message || 'Failed to update organization policy', 'err');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const teamOptionsForInvite = isAdmin
     ? teams.map((t) => t.name)
     : authorizedTeams;
@@ -428,6 +467,52 @@ export function GovernanceModal({
             </div>
           ) : tab === 'approvals' ? (
             <>
+              {isAdmin && gov?.organization && (
+                <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subcard)] p-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-[12.5px] font-semibold">
+                      Member Onboarding Policy ({gov.organization.name})
+                    </div>
+                    <div className="text-[11px] text-[var(--text-muted)]">
+                      {gov.organization.requireApproval
+                        ? 'Approval Required: all walk-in signups stay pending until approved (Invite Codes skip queue).'
+                        : 'Open Team Join: Teammates joining by organization name get instant access.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={busyId === 'org-policy'}
+                    onClick={() => handleToggleOrgPolicy(!gov.organization.requireApproval)}
+                    className="rounded-lg border border-[var(--border-strong)] bg-[var(--bg-card)] px-3 py-1.5 text-[11.5px] font-medium hover:bg-[var(--bg-card-hover)] disabled:opacity-50"
+                  >
+                    {gov.organization.requireApproval ? 'Switch to Instant Join' : 'Require Admin Approval'}
+                  </button>
+                </div>
+              )}
+
+              {lastResetLink && (
+                <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3.5 text-[11.5px] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-indigo-300">
+                      15-minute Password Reset Link for {lastResetLink.email}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(lastResetLink.url);
+                        onToast('Reset link copied to clipboard', 'ok');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-indigo-400/30 px-2 py-0.5 text-[11px] text-indigo-200 hover:bg-indigo-500/20"
+                    >
+                      <Copy className="h-3 w-3" /> Copy Link
+                    </button>
+                  </div>
+                  <div className="font-mono text-[11px] break-all text-zinc-300">
+                    {lastResetLink.url}
+                  </div>
+                </div>
+              )}
+
               {/* Pending Approval Queue */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
@@ -546,7 +631,7 @@ export function GovernanceModal({
                               )}
                             </div>
                             <div className="text-[11px] text-[var(--text-muted)]">
-                              {u.email} · Home Team: <strong>{u.team || '—'}</strong> · Status: {u.accountStatus} · Session v{u.tokenVersion}
+                              {u.email} · Home Team: <strong>{u.team || (u.appRole === 'ADMIN' ? 'All Organization Teams' : '—')}</strong> · Status: {u.accountStatus} · Session v{u.tokenVersion}
                             </div>
                           </div>
 
@@ -570,6 +655,15 @@ export function GovernanceModal({
                                     ))}
                                 </select>
                               )}
+
+                              <button
+                                disabled={busyId === u.id}
+                                onClick={() => handleIssueResetLink(u)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1 text-[11px] hover:border-[var(--border-strong)]"
+                                title="Generate a 15-minute password reset link for this user"
+                              >
+                                <KeyRound className="h-3 w-3" /> Reset Link
+                              </button>
 
                               <button
                                 disabled={busyId === u.id}
@@ -853,13 +947,11 @@ export function GovernanceModal({
                     onChange={(e) => setInviteRole(e.target.value as any)}
                     className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-card)] px-2.5 py-1.5 text-[12px]"
                   >
-                    {assignableRoles
-                      .filter((r) => r !== 'ADMIN')
-                      .map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
+                    {assignableRoles.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -1069,11 +1161,11 @@ export function GovernanceModal({
                 {[
                   {
                     label: 'Auth Rate Shield',
-                    value: `${firewall?.rateLimitPerMin ?? 120} req/min`,
+                    value: `${firewall?.rateLimitPerMin ?? 300} req/min`,
                   },
                   {
                     label: 'Brute-Force Lock',
-                    value: `${firewall?.maxConsecutiveFailures ?? 5} strikes`,
+                    value: `${firewall?.maxConsecutiveFailures ?? 10} strikes`,
                   },
                   {
                     label: 'Active Email Locks',

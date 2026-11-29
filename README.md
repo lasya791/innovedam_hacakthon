@@ -1,6 +1,6 @@
 # OneStop — Decision Ripple Engine & Unified Team Workspace
 
-**OneStop** is a full-stack team operations platform built to solve **INNOVEDAM 2026 Problem Statement PS02: *The Ripple Effect*** alongside everyday team execution tools (**To-Do**, **Projects & Timeline Docs**, **Two-Way Google Calendar Sync**, **Infinite Whiteboard**, **Relax Break**, and **Clustered Access & Firewall Controls**) in a calm Huly-inspired Light/Dark interface.
+**OneStop** is a full-stack team operations platform built to solve **INNOVEDAM 2026 Problem Statement PS02: *The Ripple Effect*** alongside everyday team execution tools (**To-Do**, **Projects & Timeline Docs**, **Two-Way Google Calendar Sync**, **Infinite Whiteboard**, **Relax Break**, and **Multi-Organization Access & Firewall Controls**) in a calm Huly-inspired Light/Dark interface.
 
 ---
 
@@ -10,7 +10,7 @@ When a business decision is made (for example, postponing a launch, revising a b
 
 **OneStop solves this by:**
 1. **Separating Drafts from Approved Actions (`R1`)**: Speculative **Draft** decisions preview downstream ripples safely inside the inbox without triggering alerts, To-Dos, or calendar events.
-2. **Discovering Direct & Indirect Impact (`R2`, `R3`)**: Traverses directed `requires` task dependencies from the root work item across **Root (`W0`) -> Direct Impact (`W1`) -> Indirect Ripple (`W2+`)**, walking *through* `Closed` prerequisites so downstream `Open` work isn't missed, while notifying **only distinct accountable owners** and sparing unrelated staff.
+2. **Discovering Direct & Indirect Impact (`R2`, `R3`)**: Traverses directed `requires` task dependencies from the root work item across **Root (`W0`) → Direct Impact (`W1`) → Indirect Ripple (`W2+`)**, walking *through* `Closed` prerequisites so downstream `Open` work isn't missed, while notifying **only distinct accountable owners** and sparing unrelated staff.
 3. **Zero-Leak Confidentiality Governance (`R4`)**: Dynamically adapts message content by clearance (`Confidential` vs `Internal`). Regular staff (`STAFF` / `TEAM_LEAD`) are strictly clamped server-side to `Internal` clearance—receiving safe operational directives (`[Confidential Context Redacted]`) and masked deliverables (`[Confidential Deliverable]`) without exposing restricted rationale.
 4. **Coordinated Accountability & Reversals (`R5`)**: Supports targeted stakeholder dispatch, manual **Undispatch** recall, stakeholder acknowledgements (`PENDING` / `ACKNOWLEDGED` / `BLOCKED`) with conflict feedback notes, an immutable **Action & Governance Log**, and **decision reversals** that automatically mark prior downstream actions `WITHDRAWN` (and cancel mirrored calendar blocks).
 5. **Jury Benchmark Evaluator (`/ 10 marks`)**: Evaluates sequential full and unseen 12-decision `.xlsx` workbooks across **Affected Stakeholder Accuracy (3)**, **Indirect Impact Discovery (2)**, **Relevant Action Communication (2)**, **Reversal & Draft Handling (2)**, and **Confidentiality / Notification Efficiency (1)**.
@@ -19,31 +19,41 @@ When a business decision is made (for example, postponing a launch, revising a b
 
 ---
 
-## Key Features Included
+## Authentication, Multi-Organization Onboarding & Credential Recovery
 
-- **Decision Inbox**
-  - Collapsible inbox with 5 filtered views (`All Decisions`, `Approved Actions`, `Drafts (Inert)`, `Reversals`, `Confidential`), `Confidential | Internal View` clearance preview toggle, and expand/collapse toggles for **Direct & Indirect Impact Discovery** and **Targeted Stakeholders & Coordination**.
-  - Full CRUD (`+ New Decision`, `Edit`, `Delete`), `Import .xlsx` (full dataset or incremental Jury unseen decisions), `Dispatch / Re-Dispatch / Undispatch`, stakeholder feedback, and live **10-Mark Benchmark** runner.
-- **Team To-Do Collector**
-  - Aggregates dispatched Decision Inbox notifications into an actionable personal/team checklist (`Pending`, `Flagged Conflicts`, `Completed`, `Withdrawn R5`) while strictly preserving `R1`, `R4`, and `R5`.
-- **Projects & Timeline Docs**
-  - Create team projects with **Start / Target** dates, assign working members across teams, and maintain dated milestones & project documentation isolated cleanly from `PS02` `.xlsx` test tables.
-- **Two-Way Google Calendar Sync**
-  - Bidirectional OAuth2 sync (`Sync Two-Way`) between OneStop events / project milestones / approved action deadlines and Google Calendar using incremental `syncToken` polling, plus universal `.ics` feed export—while redacting `Confidential` text on external export (`R4`) and cancelling reversed actions (`R5`).
-- **Infinite Whiteboard & Relax Break**
-  - **Whiteboard**: Multi-board endless canvas powered by `@excalidraw/excalidraw` synced to the active Light/Dark theme.
-  - **Relax Break**: Offline 2–10 minute guided breathing timer (`Box Focus 4-4-4-4` & `Deep Unwind 4-7-8`).
-- **Clustered Access Control, Org Hierarchy, Admin Succession & Firewall Auth**
-  - Dynamic **Org Team Hierarchy** (`OrgTeam` + `supervisedTeams`) where Admins structure the team tree and grant sub-team oversight, enabling Managers & Team Leads to issue **Email Invites**, create nested sub-teams, and approve/reject pending joiners within their own branch.
-  - **Admin Departure Safety**: Last-Admin guard, atomic **Admin Handover**, **2-Manager Emergency Quorum**, and open-deliverable handoff upon offboarding.
-  - **Application Firewall**: Brute-force lockout (`5` failures / `90s`), per-IP auth rate throttling, payload probe filtering (skipping `.xlsx` uploads cleanly), live DB `tokenVersion` + `accountStatus` verification on every request, and `SecurityAuditLog`.
+OneStop supports independent multi-organization workspaces with strict tenant isolation and zero-friction login:
+
+1. **Sign Up (`/auth?mode=signup`)**
+   - **Option 1 — Create your organization:** Collects **Organization Name**, **Full Name**, **Email**, and **Password**, and shows the default team clusters automatically included inside the organization (`Product`, `Engineering`, `Design`, `Marketing`, `Sales`, `Finance`, `Legal`, `Security`, `Support`, `Operations`). Duplicate organization names and duplicate emails are rejected cleanly, and the creator is immediately activated as organization **`ADMIN`** overseeing all teams.
+   - **Option 2 — Join an organization:** Collects **Invite Code (optional — pre-approved)**, **Organization Name**, **Full Name**, **Team Cluster**, **Role**, **Email**, and **Password**. Multiple distinct teammates with unique emails/passwords can join the same organization & team freely.
+     - With a valid **Invite Code**: activates immediately with the invited organization, team cluster, and role.
+     - Without an Invite Code: queues as `PENDING` inside that specific organization's **Access Control, Team Hierarchy & Firewall → Cluster Approvals** queue until approved by the organization's Admin.
+
+2. **Sign In & Google OAuth (`/auth?mode=login`)**
+   - Sign in directly using **Email & Password** or **Continue with Google** (supports both existing user login and first-time Create/Join Organization completion when `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` are configured).
+   - **Application Firewall**: Enforces per-IP auth rate limits (`300/min`), resets brute-force failure counts cleanly after cooldown (`10` failures / `30s`), filters unsafe payloads while allowing complex passwords, validates `tokenVersion` + `accountStatus` on every request, and logs telemetry in `SecurityAuditLog`.
+
+3. **Credential Recovery (`Forgot Password`)**
+   - **6-Digit Email Verification Code:** Click **Forgot password?** on Sign In to request a 15-minute 6-digit code sent via **Resend (`RESEND_API_KEY`)** or **SMTP (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASS`)** (auto-shown as a dev preview code locally when `NODE_ENV !== 'production'`).
+   - **Backup Recovery Code:** Each signup issues a 12-character Backup Recovery Code (also rotatable anytime from the user avatar modal inside `/app`), usable offline on the **Backup Code** recovery tab.
+   - **Org Admin Reset Link:** Admins can generate a one-time 15-minute password reset link for any teammate inside **Access Control, Team Hierarchy & Firewall → Cluster Roster**.
+
+---
+
+## Key Workspace Features
+
+- **Decision Inbox**: Collapsible inbox (`All Decisions`, `Approved Actions`, `Drafts (Inert)`, `Reversals`, `Confidential`), `Confidential | Internal View` clearance preview toggle, Full CRUD (`+ New Decision`, `Edit`, `Delete`), resilient `.xlsx` importer (`apps/ai-service` FastAPI + pure Node SheetJS fallback), `Dispatch / Re-Dispatch / Undispatch`, stakeholder feedback, and live **10-Mark Benchmark** runner.
+- **Team To-Do**: Aggregates dispatched Decision Inbox actions into an actionable checklist (`Pending`, `Flagged Conflicts`, `Completed`, `Withdrawn R5`) honoring `R1`, `R4`, and `R5`.
+- **Projects & Timeline Docs**: Team projects with dates, assigned members, milestones, and documentation cleanly separated from `PS02` `.xlsx` evaluation tables.
+- **Two-Way Google Calendar Sync**: Bidirectional OAuth2 sync (`Sync Two-Way`) plus `.ics` export, redacting `Confidential` descriptions (`R4`) and cancelling reversed blocks (`R5`).
+- **Infinite Whiteboard & Relax Break**: Multi-board `@excalidraw/excalidraw` canvas synced to theme + guided 2–10 min breathing timer.
 
 ---
 
 ## Architecture
 
-- `apps/web` — React 18, Vite, TypeScript, Tailwind CSS, TanStack Query, Zustand, Lucide Icons, Excalidraw (`InfiniteWhiteboardView`), Huly-inspired Light/Dark bento workspace.
-- `apps/api` — Node.js, Express, Prisma ORM, PostgreSQL (`nexus_knowledge`), JWT Auth + Application Firewall, PS02 Ripple Engine & 10-Mark Scorer, Google Calendar REST v3 Sync.
+- `apps/web` — React 18, Vite, TypeScript, Tailwind CSS, TanStack Query, Zustand, Lucide Icons, Excalidraw.
+- `apps/api` — Node.js, Express, Prisma ORM, PostgreSQL, JWT Auth + Firewall, Nodemailer/Resend OTP Recovery, PS02 Ripple Engine & Scorer, SheetJS fallback parser (`xlsx`), Google OAuth & Calendar v3 Sync.
 - `apps/ai-service` — Python FastAPI, pandas, openpyxl workbook parser & ripple verification service.
 - `packages/shared` — Shared Zod schemas and role/clearance mappings (`ADMIN`, `MANAGER`, `TEAM_LEAD`, `STAFF`, `EXTERNAL`).
 
@@ -55,7 +65,7 @@ When a business decision is made (for example, postponing a launch, revising a b
    ```bash
    cp .env.example .env
    # Set DATABASE_URL in .env / apps/api/.env (PostgreSQL running on :5432)
-   # Optional for Google Calendar sync: GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET
+   # Optional: GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET, RESEND_API_KEY or SMTP_*
    npx --workspace=@nexus/api prisma db push
    npm --workspace=@nexus/api run prisma:generate
    ```
@@ -76,28 +86,34 @@ When a business decision is made (for example, postponing a launch, revising a b
    npm --workspace=@nexus/web run dev
    ```
 
-3. **Build & Run Verification Tests**
+3. **Build, Test & Reset Credentials**
    ```bash
    npm run build && npm run test
    cd apps/ai-service && .venv/bin/pytest -v
+
+   # Reset stored user credentials/orgs/invites/tokens cleanly without touching PS02 dataset tables:
+   npm --workspace=@nexus/api run reset:users
    ```
 
 ---
 
 ## Production Deployment
 
-OneStop ships ready to deploy either via **Docker Compose** (unified Web + API + AI + PostgreSQL) or **Render Blueprint** (`render.yaml`):
+### Option A: Vercel Multi-Service Project (`vercel.json`)
+`vercel.json` deploys three services under one project domain:
+- `web` (`apps/web`, Vite SPA, public on `/(.*)`)
+- `api` (`apps/api`, Express serverless entrypoint `src/index.ts`, public on `/api/(.*)`, runs `prisma generate` and `vercel:db-push` when `DATABASE_URL` is configured)
+- `ai-service` (`apps/ai-service`, FastAPI internal service bound to `api` via `AI_SERVICE_URL`)
 
-### Option A: Single-Command Docker Compose
+Required Vercel environment variables: `DATABASE_URL`, `JWT_SECRET`, plus optional `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `RESEND_API_KEY` or `SMTP_*`.
+
+### Option B: Docker Compose / Render (`render.yaml`)
 ```bash
 cp .env.example .env
-# Update JWT_SECRET in .env before public deployment
 docker compose up --build -d
 ```
-- The unified Node API serves both the built React SPA (`apps/web/dist`) and `/api/*` on `http://localhost:4000`.
+- Or deploy `render.yaml` Blueprint (`onestop-db`, `onestop-ai` via `Dockerfile.ai`, and `onestop-app` via `Dockerfile`).
 - Health check endpoint: `GET /api/health` (`{"status":"ok","database":"connected"}`).
-
-### Option B: Render (`render.yaml`) / Cloud Container Hosts
-1. Connect `https://github.com/lasya791/innovedam_hacakthon` on Render using **New -> Blueprint** (automatically provisions `onestop-db`, `onestop-ai` via `Dockerfile.ai`, and `onestop-app` via `Dockerfile`).
-2. Set `CORS_ORIGIN` and `FRONTEND_URL` to your deployed `https://<your-app>.onrender.com` URL (and `GOOGLE_REDIRECT_URI=https://<your-app>.onrender.com/api/calendar/google/callback` if using Google Calendar OAuth).
-   - *Note*: In `render.yaml`, if `AI_SERVICE_URL` comes from `hostport` (`onestop-ai:10000`), prefix with `http://` in Render env or point directly to `https://onestop-ai.onrender.com`.
+- Google OAuth authorized redirect URIs to register in Google Cloud Console:
+  - `https://<your-domain>/api/auth/google/callback` (Sign In / Sign Up)
+  - `https://<your-domain>/api/calendar/google/callback` (Calendar Two-Way Sync)
