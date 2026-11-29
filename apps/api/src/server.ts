@@ -8,7 +8,7 @@ import type { AuthPayload } from './middleware/auth';
 const httpServer = http.createServer();
 const io = new SocketServer(httpServer, {
   cors: {
-    origin: env.CORS_ORIGIN,
+    origin: env.CORS_ORIGINS,
     credentials: true,
   },
 });
@@ -43,6 +43,6 @@ io.on('connection', (socket) => {
 const app = createApp(io);
 httpServer.on('request', app);
 
-httpServer.listen(env.PORT, () => {
-  console.log(`Nexus API & WebSocket server listening on http://127.0.0.1:${env.PORT}`);
+httpServer.listen(env.PORT, env.HOST, () => {
+  console.log(`OneStop API & WebSocket server listening on http://${env.HOST}:${env.PORT}`);
 });

@@ -1,0 +1,39 @@
+FROM node:22-alpine AS builder
+
+WORKDIR /app
+RUN apk add --no-cache openssl
+
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json ./packages/shared/package.json
+COPY apps/api/package.json ./apps/api/package.json
+COPY apps/web/package.json ./apps/web/package.json
+
+RUN npm ci
+
+COPY packages/shared ./packages/shared
+COPY apps/api ./apps/api
+COPY apps/web ./apps/web
+
+RUN npx --workspace=@nexus/api prisma generate && npm run build
+
+FROM node:22-alpine AS runner
+
+WORKDIR /app
+RUN apk add --no-cache openssl
+
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=4000
+
+COPY --from=builder /app/package.json /app/package-lock.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages/shared/package.json ./packages/shared/package.json
+COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
+COPY --from=builder /app/apps/api/package.json ./apps/api/package.json
+COPY --from=builder /app/apps/api/dist ./apps/api/dist
+COPY --from=builder /app/apps/api/prisma ./apps/api/prisma
+COPY --from=builder /app/apps/web/dist ./apps/web/dist
+
+EXPOSE 4000
+
+CMD ["sh", "-c", "npx --workspace=@nexus/api prisma db push --skip-generate && node apps/api/dist/server.js"]

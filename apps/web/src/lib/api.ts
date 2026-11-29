@@ -1,5 +1,12 @@
 import { useAppStore } from '../store/useAppStore';
 
+export const API_BASE = ((import.meta as any).env?.VITE_API_URL || '').replace(/\/+$/, '');
+
+export function apiUrl(path: string): string {
+  if (path.startsWith('http://') || path.startsWith('https://')) return path;
+  return `${API_BASE}${path}`;
+}
+
 function formatApiError(errBody: any, fallback: string): string {
   if (!errBody?.error) return fallback;
   if (typeof errBody.error === 'string') return errBody.error;
@@ -24,7 +31,7 @@ export async function apiFetch<T = any>(path: string, options: RequestInit = {})
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(apiUrl(path), { ...options, headers });
   if (res.status === 401 && token && !path.startsWith('/api/auth/')) {
     useAppStore.getState().logout();
   }

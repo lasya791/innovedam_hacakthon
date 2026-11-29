@@ -34,7 +34,7 @@ calendarRouter.get(
     const code = String(req.query.code || '');
     const state = String(req.query.state || '');
     if (!code || !state) {
-      res.redirect(`${env.CORS_ORIGIN}/app?calendar=error`);
+      res.redirect(`${env.FRONTEND_URL}/app?calendar=error`);
       return;
     }
     try {
@@ -56,9 +56,9 @@ calendarRouter.get(
           googleEmail: tokens.googleEmail,
         },
       });
-      res.redirect(`${env.CORS_ORIGIN}/app?calendar=connected`);
+      res.redirect(`${env.FRONTEND_URL}/app?calendar=connected`);
     } catch {
-      res.redirect(`${env.CORS_ORIGIN}/app?calendar=error`);
+      res.redirect(`${env.FRONTEND_URL}/app?calendar=error`);
     }
   })
 );

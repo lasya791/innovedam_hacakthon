@@ -81,3 +81,23 @@ When a business decision is made (for example, postponing a launch, revising a b
    npm run build && npm run test
    cd apps/ai-service && .venv/bin/pytest -v
    ```
+
+---
+
+## Production Deployment
+
+OneStop ships ready to deploy either via **Docker Compose** (unified Web + API + AI + PostgreSQL) or **Render Blueprint** (`render.yaml`):
+
+### Option A: Single-Command Docker Compose
+```bash
+cp .env.example .env
+# Update JWT_SECRET in .env before public deployment
+docker compose up --build -d
+```
+- The unified Node API serves both the built React SPA (`apps/web/dist`) and `/api/*` on `http://localhost:4000`.
+- Health check endpoint: `GET /api/health` (`{"status":"ok","database":"connected"}`).
+
+### Option B: Render (`render.yaml`) / Cloud Container Hosts
+1. Connect `https://github.com/lasya791/innovedam_hacakthon` on Render using **New -> Blueprint** (automatically provisions `onestop-db`, `onestop-ai` via `Dockerfile.ai`, and `onestop-app` via `Dockerfile`).
+2. Set `CORS_ORIGIN` and `FRONTEND_URL` to your deployed `https://<your-app>.onrender.com` URL (and `GOOGLE_REDIRECT_URI=https://<your-app>.onrender.com/api/calendar/google/callback` if using Google Calendar OAuth).
+   - *Note*: In `render.yaml`, if `AI_SERVICE_URL` comes from `hostport` (`onestop-ai:10000`), prefix with `http://` in Render env or point directly to `https://onestop-ai.onrender.com`.

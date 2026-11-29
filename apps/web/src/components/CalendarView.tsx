@@ -13,7 +13,7 @@ import {
   Unplug,
   X,
 } from 'lucide-react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, apiUrl } from '../lib/api';
 import { useAppStore } from '../store/useAppStore';
 
 interface CalendarViewProps {
@@ -203,7 +203,7 @@ export function CalendarView({
 
   async function handleDownloadIcs() {
     try {
-      const res = await fetch(`/api/calendar/feed.ics?clearance=${effectiveClearance}`, {
+      const res = await fetch(apiUrl(`/api/calendar/feed.ics?clearance=${effectiveClearance}`), {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('Could not export .ics');
