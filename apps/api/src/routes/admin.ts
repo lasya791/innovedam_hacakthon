@@ -3,7 +3,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { EvaluationQuerySchema, EvaluationWeightsSchema } from '@nexus/shared';
 import { prisma } from '../lib/prisma';
-import { env } from '../lib/env';
+import { buildAiServiceUrl } from '../lib/env';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { resolveKnowledgeQuery, scoreEvaluationBatch } from '../services/knowledgeEngine';
 
@@ -28,7 +28,7 @@ adminRouter.post(
 
     let parsed: any;
     try {
-      const aiRes = await fetch(`${env.AI_SERVICE_URL}/ingest/xlsx`, {
+      const aiRes = await fetch(buildAiServiceUrl('ingest/xlsx'), {
         method: 'POST',
         body: form,
       });

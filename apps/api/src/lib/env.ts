@@ -7,11 +7,39 @@ const corsOrigins = rawCors
   .map((s) => s.trim())
   .filter(Boolean);
 
-const rawAiUrl = (process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000').trim().replace(/\/+$/, '');
-const aiServiceUrl =
-  rawAiUrl.startsWith('http://') || rawAiUrl.startsWith('https://')
-    ? rawAiUrl
-    : `http://${rawAiUrl}`;
+const vercelOrigins = [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+  .filter((value): value is string => Boolean(value && value.trim()))
+  .map((host) => (host.startsWith('http://') || host.startsWith('https://') ? host : `https://${host.trim()}`));
+
+function normalizeServiceBaseUrl(rawValue?: string): string {
+  const raw = (rawValue || 'http://127.0.0.1:8000').trim().replace(/\/+$/, '');
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return raw;
+  }
+  return `http://${raw}`;
+}
+
+export function getAiServiceUrl(): string {
+  return normalizeServiceBaseUrl(process.env.AI_SERVICE_URL);
+}
+
+export function buildAiServiceUrl(endpointPath: string): URL {
+  const base = getAiServiceUrl().replace(/\/+$/, '') + '/';
+  return new URL(endpointPath.replace(/^\/+/, ''), base);
+}
+
+export function resolveRequestOrigin(headers: {
+  host?: string | string[];
+  'x-forwarded-host'?: string | string[];
+  'x-forwarded-proto'?: string | string[];
+}, fallbackProtocol = 'https'): string | null {
+  const rawHost = headers['x-forwarded-host'] || headers.host;
+  const host = Array.isArray(rawHost) ? rawHost[0] : rawHost;
+  if (!host) return null;
+  const rawProto = headers['x-forwarded-proto'];
+  const proto = (Array.isArray(rawProto) ? rawProto[0] : rawProto || fallbackProtocol).split(',')[0].trim();
+  return `${proto}://${host.split(',')[0].trim()}`;
+}
 
 export const env = {
   NODE_ENV: process.env.NODE_ENV || 'development',
@@ -19,12 +47,15 @@ export const env = {
   HOST: process.env.HOST || '0.0.0.0',
   JWT_SECRET: process.env.JWT_SECRET || 'dev-nexus-secret-change-in-production',
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '7d',
-  AI_SERVICE_URL: aiServiceUrl,
+  get AI_SERVICE_URL(): string {
+    return getAiServiceUrl();
+  },
   CORS_ORIGIN: rawCors,
-  CORS_ORIGINS: corsOrigins.length > 0 ? corsOrigins : ['http://localhost:5173'],
-  FRONTEND_URL: (process.env.FRONTEND_URL || corsOrigins[0] || 'http://localhost:5173').replace(/\/+$/, ''),
+  CORS_ORIGINS: Array.from(new Set([...(corsOrigins.length > 0 ? corsOrigins : ['http://localhost:5173']), ...vercelOrigins])),
+  FRONTEND_URL: (process.env.FRONTEND_URL || corsOrigins[0] || vercelOrigins[0] || 'http://localhost:5173').replace(/\/+$/, ''),
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
   GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET || '',
   GOOGLE_REDIRECT_URI:
-    process.env.GOOGLE_REDIRECT_URI || 'http://localhost:4000/api/calendar/google/callback',
+    process.env.GOOGLE_REDIRECT_URI ||
+    (vercelOrigins[0] ? `${vercelOrigins[0]}/api/calendar/google/callback` : 'http://localhost:4000/api/calendar/google/callback'),
 };

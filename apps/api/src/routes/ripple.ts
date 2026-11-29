@@ -2,7 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { env } from '../lib/env';
+import { buildAiServiceUrl } from '../lib/env';
 import { asyncHandler } from '../lib/asyncHandler';
 import { requireAuth, requireRole } from '../middleware/auth';
 import { analyzeDecisionRipple, scoreRippleBenchmark } from '../services/rippleEngine';
@@ -34,7 +34,7 @@ rippleRouter.post(
 
     let parsed: any;
     try {
-      const aiRes = await fetch(`${env.AI_SERVICE_URL}/ripple/ingest`, { method: 'POST', body: form });
+      const aiRes = await fetch(buildAiServiceUrl('ripple/ingest'), { method: 'POST', body: form });
       if (!aiRes.ok) {
         res.status(502).json({ error: await aiRes.text() });
         return;
@@ -602,7 +602,7 @@ rippleRouter.post(
       const form = new FormData();
       const blob = new Blob([new Uint8Array(req.file.buffer)], { type: req.file.mimetype });
       form.append('file', blob, req.file.originalname);
-      const aiRes = await fetch(`${env.AI_SERVICE_URL}/ripple/ingest`, { method: 'POST', body: form });
+      const aiRes = await fetch(buildAiServiceUrl('ripple/ingest'), { method: 'POST', body: form });
       if (!aiRes.ok) {
         res.status(502).json({ error: await aiRes.text() });
         return;

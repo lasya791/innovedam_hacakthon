@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { appRoleToViewerRole, ViewerRole } from '@nexus/shared';
 import { prisma } from '../lib/prisma';
-import { env } from '../lib/env';
+import { buildAiServiceUrl } from '../lib/env';
 import { getAllowedVisibilitiesForAppRole, requireAuth } from '../middleware/auth';
 import { DocRecord, MeetingRecord, resolveKnowledgeQuery } from '../services/knowledgeEngine';
 
@@ -209,7 +209,7 @@ knowledgeRouter.post('/ask', async (req, res) => {
 
   let result;
   try {
-    const aiRes = await fetch(`${env.AI_SERVICE_URL}/query`, {
+    const aiRes = await fetch(buildAiServiceUrl('query'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

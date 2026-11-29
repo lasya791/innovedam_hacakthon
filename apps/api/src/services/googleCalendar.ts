@@ -11,11 +11,11 @@ export function isGoogleOAuthConfigured(): boolean {
   return Boolean(env.GOOGLE_CLIENT_ID.trim() && env.GOOGLE_CLIENT_SECRET.trim());
 }
 
-export function buildGoogleOAuthUrl(userId: string): string {
+export function buildGoogleOAuthUrl(userId: string, redirectUri = env.GOOGLE_REDIRECT_URI): string {
   const state = jwt.sign({ userId, purpose: 'gcal_oauth' }, env.JWT_SECRET, { expiresIn: '15m' });
   const params = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID,
-    redirect_uri: env.GOOGLE_REDIRECT_URI,
+    redirect_uri: redirectUri,
     response_type: 'code',
     access_type: 'offline',
     prompt: 'consent',
@@ -33,12 +33,12 @@ export function verifyGoogleOAuthState(state: string): { userId: string } {
   return { userId: payload.userId };
 }
 
-export async function exchangeGoogleCode(code: string) {
+export async function exchangeGoogleCode(code: string, redirectUri = env.GOOGLE_REDIRECT_URI) {
   const body = new URLSearchParams({
     code,
     client_id: env.GOOGLE_CLIENT_ID,
     client_secret: env.GOOGLE_CLIENT_SECRET,
-    redirect_uri: env.GOOGLE_REDIRECT_URI,
+    redirect_uri: redirectUri,
     grant_type: 'authorization_code',
   });
   const res = await fetch(GOOGLE_TOKEN_ENDPOINT, {

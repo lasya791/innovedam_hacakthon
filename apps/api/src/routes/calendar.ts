@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma';
-import { env } from '../lib/env';
+import { env, resolveRequestOrigin } from '../lib/env';
 import { asyncHandler } from '../lib/asyncHandler';
 import { requireAuth } from '../middleware/auth';
 import { payloadFirewall } from '../middleware/firewall';
@@ -28,18 +28,35 @@ function resolveEffectiveClearance(
 }
 
 // OAuth2 callback from Google (public redirect endpoint validated by signed JWT state)
+function getFrontendBaseUrl(req: Parameters<typeof resolveRequestOrigin>[0]): string {
+  if (process.env.FRONTEND_URL) {
+    return env.FRONTEND_URL;
+  }
+  return resolveRequestOrigin(req) || env.FRONTEND_URL;
+}
+
+function getGoogleRedirectUri(req: Parameters<typeof resolveRequestOrigin>[0]): string {
+  if (process.env.GOOGLE_REDIRECT_URI) {
+    return env.GOOGLE_REDIRECT_URI;
+  }
+  const origin = resolveRequestOrigin(req);
+  return origin ? `${origin}/api/calendar/google/callback` : env.GOOGLE_REDIRECT_URI;
+}
+
 calendarRouter.get(
   '/google/callback',
   asyncHandler(async (req, res) => {
+    const frontendUrl = getFrontendBaseUrl(req.headers);
+    const redirectUri = getGoogleRedirectUri(req.headers);
     const code = String(req.query.code || '');
     const state = String(req.query.state || '');
     if (!code || !state) {
-      res.redirect(`${env.FRONTEND_URL}/app?calendar=error`);
+      res.redirect(`${frontendUrl}/app?calendar=error`);
       return;
     }
     try {
       const { userId } = verifyGoogleOAuthState(state);
-      const tokens = await exchangeGoogleCode(code);
+      const tokens = await exchangeGoogleCode(code, redirectUri);
       await prisma.userCalendarConnection.upsert({
         where: { userId },
         update: {
@@ -56,9 +73,9 @@ calendarRouter.get(
           googleEmail: tokens.googleEmail,
         },
       });
-      res.redirect(`${env.FRONTEND_URL}/app?calendar=connected`);
+      res.redirect(`${frontendUrl}/app?calendar=connected`);
     } catch {
-      res.redirect(`${env.FRONTEND_URL}/app?calendar=error`);
+      res.redirect(`${frontendUrl}/app?calendar=error`);
     }
   })
 );
@@ -81,7 +98,7 @@ calendarRouter.get(
       oauthConfigured: isGoogleOAuthConfigured(),
       connected: Boolean(conn),
       connection: conn,
-      redirectUri: env.GOOGLE_REDIRECT_URI,
+      redirectUri: getGoogleRedirectUri(req.headers),
     });
   })
 );
@@ -96,7 +113,7 @@ calendarRouter.get(
       });
       return;
     }
-    const url = buildGoogleOAuthUrl(req.user!.userId);
+    const url = buildGoogleOAuthUrl(req.user!.userId, getGoogleRedirectUri(req.headers));
     res.json({ url });
   })
 );
